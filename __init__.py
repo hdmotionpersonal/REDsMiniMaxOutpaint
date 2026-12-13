@@ -1,14 +1,16 @@
 """Red'sMiniMaxOutpaint — ComfyUI node."""
-import uuid
+import asyncio
+import sys
+import cv2
+from aiohttp import web
 from pathlib import Path
 
 import torch
-from PIL import Image
+from comfy_api.latest import InputImpl
 import folder_paths
 import nodes
 import comfy.samplers
-import comfy.model_management
-from comfy_execution.graph_utils import ExecutionBlocker
+
 
 NAME = "Red'sMiniMaxOutpaint"
 
@@ -29,28 +31,60 @@ def strength():
     return ("FLOAT", {"default": 1., "min": -5., "max": 5., "step": .05})
 
 
-def frames(video=None, images=None, fps=24):
-    if (video is None) == (images is None):
-        raise ValueError("Connect exactly one input: VIDEO or IMAGE.")
-    if video is not None:
-        fps = float(video.get_frame_rate())
-        images = video.get_components().images
-    if images.ndim != 4 or images.shape[-1] < 3 or not len(images):
-        raise ValueError("Expected a nonempty RGB image batch.")
-    return images[..., :3], fps
+def video_path(filename):
+    root = Path(folder_paths.get_input_directory()).resolve()
+    path = (root / filename).resolve()
+    if (not path.is_relative_to(root) or not path.is_file() or
+            path.suffix.lower() not in {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v"}):
+        raise ValueError("Select a valid clip with Load Video.")
+    return path
 
 
-def preview(rgb, fps):
-    n, h, w, _ = rgb.shape
-    key = uuid.uuid4().hex
-    directory = Path(folder_paths.get_temp_directory()) / "reds_outpaint" / key
-    directory.mkdir(parents=True)
-    for i, frame in enumerate(rgb):
-        comfy.model_management.throw_exception_if_processing_interrupted()
-        image = Image.fromarray(frame.detach().mul(255).clamp_(0, 255).byte().cpu().numpy())
-        image.thumbnail((960, 540))
-        image.save(directory / f"{i}.jpg", quality=85)
-    return {"key": key, "frames": n, "width": w, "height": h, "fps": fps}
+def frames(filename):
+    video = InputImpl.VideoFromFile(str(video_path(filename)))
+    fps = float(video.get_frame_rate())
+    if fps != 24:
+        raise ValueError(f"H3 ReFrame requires 24 fps, received {fps}.")
+    return video.get_components().images[..., :3]
+
+
+def thumbnail(filename, index):
+    cap = cv2.VideoCapture(str(video_path(filename)), cv2.CAP_FFMPEG)
+    try:
+        n = max(1, int(cap.get(cv2.CAP_PROP_FRAME_COUNT)))
+        if not 0 <= index < n:
+            raise ValueError("Invalid frame index")
+        if index and not cap.set(cv2.CAP_PROP_POS_FRAMES, index):
+            raise ValueError("Cannot seek to requested frame")
+        ok, frame = cap.read()
+        if not ok:
+            raise ValueError("Could not decode video")
+        h, w = frame.shape[:2]
+        scale = min(1, 960 / w, 540 / h)
+        if scale < 1:
+            frame = cv2.resize(frame, (max(1,round(w*scale)), max(1,round(h*scale))),
+                               interpolation=cv2.INTER_AREA)
+        ok, jpeg = cv2.imencode(".jpg", frame)
+        if not ok:
+            raise ValueError("Cannot encode preview")
+        return jpeg.tobytes(), {"X-Width": str(w), "X-Height": str(h), "X-Frames": str(n),
+                                "X-Fps": str(cap.get(cv2.CAP_PROP_FPS)), "Cache-Control": "no-store"}
+    finally:
+        cap.release()
+
+
+async def preview(request):
+    try:
+        data, headers = await asyncio.to_thread(thumbnail, request.query.get("file", ""),
+                                                int(request.query.get("frame", "0")))
+        return web.Response(body=data, headers=headers, content_type="image/jpeg")
+    except (ValueError, OSError, cv2.error, OverflowError):
+        raise web.HTTPBadRequest(text="Cannot read video frame")
+
+
+server = getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
+if server is not None:
+    server.routes.get("/reds_outpaint/frame")(preview)
 
 
 def canvas(rgb, left, right, top, bottom, feather):
@@ -84,16 +118,15 @@ class RedsOutpaint:
     RETURN_TYPES = ("LATENT",)
     RETURN_NAMES = ("av_latent",)
     OUTPUT_NODE = True
-    DESCRIPTION = "Connect VIDEO or IMAGE. Run Preview once, edit margins, switch to Sample and run."
+    DESCRIPTION = "Load Video, edit margins and run. H3 requires 24 fps."
 
     @classmethod
     def INPUT_TYPES(cls):
         k = comfy.samplers.KSampler
         return {"required": {
-            "mode_select": (["Preview", "Sample"],),
+            "source_file": ("STRING", {"default": ""}),
             "left": integer(0), "right": integer(320),
             "top": integer(0), "bottom": integer(0), "feather_px": integer(32, 512), "feather_strength": integer(100, 100),
-            "fps": ("FLOAT", {"default": 24., "min": .01, "max": 240.}),
             "prompt": ("STRING", {"multiline": True, "default":
                 "Seamlessly extend <Video 1> into the missing areas. Match perspective, motion, lighting and texture."}),
             "model": choice("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
@@ -111,16 +144,15 @@ class RedsOutpaint:
             "text_encoder": choice("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
             "video_vae": choice("vae", "minimax_h3_video_vae_fp16.safetensors"),
             "audio_vae": choice("vae", "minimax_h3_audio_vae_fp32.safetensors"),
-        }, "optional": {"video": ("VIDEO",), "images": ("IMAGE",),
-                         "custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",)}}
+        }, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",)}}
 
-    def run(self, mode_select, video=None, images=None, fps=24, **p):
-        rgb, fps = frames(video, images, fps)
-        if mode_select == "Preview":
-            return {"ui": {"reds_preview": [preview(rgb, fps)]},
-                    "result": (ExecutionBlocker(None),)}
-        if fps != 24:
-            raise ValueError(f"H3 ReFrame requires 24 fps, received {fps}.")
+    @classmethod
+    def IS_CHANGED(cls, source_file, **kwargs):
+        return video_path(source_file).stat().st_mtime_ns if source_file else None
+
+    def run(self, source_file, **p):
+        rgb = frames(source_file)
+        fps = 24
         if p["turbo"] and (p["turbo_lora"] == "None" or not p["turbo_strength"]):
             raise ValueError("Choose a Turbo LoRA and nonzero strength or disable Turbo.")
         padded, hole, alpha, protect = canvas(

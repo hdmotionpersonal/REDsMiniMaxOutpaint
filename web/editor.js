@@ -5,12 +5,12 @@ function editor(node) {
     const root = document.createElement("div");
     root.style.cssText = "display:flex;flex-direction:column;gap:6px;color:#d4e4e5;background:#15191e;padding:8px;box-sizing:border-box;font:12px system-ui;border-radius:8px";
     root.innerHTML = `<div style="display:flex;align-items:center;gap:8px">
-        <strong style="color:#65e5d1">OUTPAINT</strong><span style="flex:1"></span>
+        <button style="background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 12px;font-weight:600;cursor:pointer">Load Video</button><span style="flex:1"></span>
         <button title="Extend right and bottom to multiples of 32">Snap 32</button>
         <button>Reset</button></div>
         <canvas style="width:100%;height:230px;touch-action:none"></canvas>
         <div style="display:flex;gap:8px;align-items:center"><input type="range" min="0" max="0" value="0" style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
-    const [snap, reset] = root.querySelectorAll("button");
+    const [load, snap, reset] = root.querySelectorAll("button");
     const canvas = root.querySelector("canvas"), ctx = canvas.getContext("2d");
     const slider = root.querySelector("input"), count = root.querySelector("output");
     const status = root.querySelector("span");
@@ -36,7 +36,7 @@ function editor(node) {
         ctx.font = "12px system-ui";
         ctx.textAlign = "center";
         if (!meta) {
-            ctx.fillText("Connect VIDEO or IMAGE · Run in Preview mode", width/2, 115);
+            ctx.fillText("Select a clip with Load Video", width/2, 115);
             return;
         }
         const {width:w, height:h} = meta;
@@ -113,35 +113,98 @@ function editor(node) {
         draw();
     };
     reset.onclick = () => { sides.forEach(k => put(k,0)); draw(); };
-    slider.oninput = () => {
-        const i = Number(slider.value), token = ++serial;
-        count.textContent = (i+1)+" / "+meta.frames;
-        cancelAnimationFrame(request);
-        request = requestAnimationFrame(() => {
-            const frame = new Image();
-            frame.onload = () => { if (token===serial) { image = frame; draw(); } };
-            frame.onerror = () => { if (token===serial) count.textContent = "Run Preview again"; };
-            frame.src = api.apiURL("/view?type=temp&subfolder=reds_outpaint/"+encodeURIComponent(meta.key)+"&filename="+i+".jpg");
-        });
+    const source = widget("source_file");
+    const picker = document.createElement("input");
+    picker.type = "file";
+    picker.accept = ".mp4,.mov,.mkv,.webm,.avi,.m4v";
+    load.onclick = () => { picker.value = ""; picker.click(); };
+    let controller;
+    async function showFrame(index) {
+        const token = ++serial;
+        controller?.abort();
+        controller = new AbortController();
+        const filename = source.value;
+        if (!filename) return;
+        try {
+            const query = new URLSearchParams({file:filename,frame:String(index)});
+            const response = await api.fetchApi("/reds_outpaint/frame?"+query, {signal:controller.signal});
+            if (!response.ok) throw new Error("Cannot read frame");
+            const bitmap = await createImageBitmap(await response.blob());
+            if (token !== serial) { bitmap.close(); return; }
+            image?.close();
+            image = bitmap;
+            const value = key => Number(response.headers.get("X-"+key));
+            meta = {width:value("Width"),height:value("Height"),frames:value("Frames"),fps:value("Fps")};
+            slider.max = meta.frames-1;
+            slider.disabled = meta.frames < 2;
+            count.textContent = (index+1)+" / "+meta.frames+" · "+Number(meta.fps.toFixed(3))+" fps";
+            count.style.color = meta.fps===24 ? "" : "#ffad69";
+            draw();
+        } catch (error) {
+            if (token === serial) count.textContent = "Cannot read video frame";
+        }
+    }
+    function refresh() {
+        ++serial;
+        clearTimeout(request);
+        image?.close(); image = null; meta = null; box = null;
+        slider.value = 0; slider.disabled = true;
+        status.textContent = "";
+        count.textContent = source.value ? "Loading…" : "—";
+        draw();
+        showFrame(0);
+    }
+    picker.onchange = async () => {
+        const file = picker.files?.[0];
+        if (!file) return;
+        load.disabled = true;
+        load.textContent = "Uploading…";
+        const form = new FormData();
+        form.append("image",file,file.name);
+        form.append("subfolder","reds_outpaint");
+        try {
+            const response = await api.fetchApi("/upload/image",{method:"POST",body:form});
+            if (!response.ok) throw new Error("Upload failed ("+response.status+")");
+            const result = await response.json();
+            source.value = [result.subfolder,result.name].filter(Boolean).join("/");
+            node.graph?.change();
+            node.setDirtyCanvas(true,true);
+            refresh();
+        } catch (error) {
+            count.textContent = error.message;
+        } finally {
+            load.disabled = false;
+            load.textContent = "Load Video";
+        }
     };
+    slider.oninput = () => {
+        const index = Number(slider.value);
+        clearTimeout(request);
+        ++serial;
+        count.textContent = (index+1)+" / "+meta.frames;
+        request = setTimeout(() => showFrame(index),55);
+    };
+    const changed = source.callback;
+    source.callback = function(...args) { changed?.apply(this,args); refresh(); };
+    const configured = node.onConfigure;
+    node.onConfigure = function(...args) { configured?.apply(this,args); refresh(); };
     for (const key of [...sides,"feather_px","feather_strength"]) {
         const w = widget(key), old = w.callback;
         w.callback = function(...args) { old?.apply(this,args); draw(); };
     }
     root.onpointerdown = e => e.stopPropagation();
     const dom = node.addDOMWidget("outpaint_editor","reds_canvas",root,{serialize:false,hideOnZoom:false});
-    dom.computeSize = width => [width,315];
+    dom.computeSize = width => [width,325];
     node.widgets.splice(node.widgets.indexOf(dom),1);
     node.widgets.splice(1,0,dom);
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     const removed = node.onRemoved;
-    node.onRemoved = function(...args) { resize.disconnect(); removed?.apply(this,args); };
-    node.redsPreview = data => {
-        meta = data; image = null;
-        slider.max = meta.frames-1; slider.value = 0;
-        slider.oninput(); draw();
+    node.onRemoved = function(...args) {
+        ++serial; controller?.abort(); clearTimeout(request); image?.close();
+        resize.disconnect(); removed?.apply(this,args);
     };
+    refresh();
     node.setSize([Math.max(530,node.size[0]), Math.max(1080,node.computeSize()[1])]);
     draw();
 }
@@ -150,11 +213,7 @@ app.registerExtension({
     name:"reds.minimax.outpaint",
     async beforeRegisterNodeDef(type, data) {
         if (data.name !== "Red'sMiniMaxOutpaint") return;
-        const created = type.prototype.onNodeCreated, executed = type.prototype.onExecuted;
+        const created = type.prototype.onNodeCreated;
         type.prototype.onNodeCreated = function(...args) { created?.apply(this,args); editor(this); };
-        type.prototype.onExecuted = function(message) {
-            executed?.call(this,message);
-            if (message.reds_preview?.[0]) this.redsPreview(message.reds_preview[0]);
-        };
     }
 });

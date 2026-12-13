@@ -3,7 +3,8 @@ import sys
 import tempfile
 import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
+import cv2
+import numpy as np
 
 base = Path(sys.argv[1]).resolve()
 sys.path[:0] = [str(base), str(base / "custom_nodes/comfyui-minimax-h3-audio-T8")]
@@ -24,15 +25,21 @@ schema = node.INPUT_TYPES()
 print({k:v[1]["default"] for k,v in schema["required"].items() if k in
        ("model","lora","turbo_lora","text_encoder","video_vae","audio_vae")})
 rgb = torch.rand(5,64,96,3)
-video = SimpleNamespace(get_frame_rate=lambda:24, get_components=lambda:SimpleNamespace(images=rgb))
-assert torch.equal(mod.frames(video=video)[0],rgb)
+assert set(schema["optional"]) == {"custom_sampler", "custom_sigmas"}
 with tempfile.TemporaryDirectory() as tmp:
-    folder_paths.set_temp_directory(tmp)
-    for data,n in [({"video":video},5),({"images":rgb[:1]},1)]:
-        result = node.run("Preview", **data)
-        info = result["ui"]["reds_preview"][0]
-        assert info["frames"] == n
-        assert (Path(tmp)/"reds_outpaint"/info["key"]/f"{n-1}.jpg").is_file()
+    folder_paths.set_input_directory(tmp)
+    name = "sample clip.mp4"
+    writer = cv2.VideoWriter(str(Path(tmp)/name),cv2.VideoWriter_fourcc(*"mp4v"),24,(96,64))
+    for i in range(5):
+        writer.write(np.full((64,96,3),i*50,dtype=np.uint8))
+    writer.release()
+    batch = mod.frames(name)
+    assert batch.shape == rgb.shape
+    for i in (0,2,4):
+        data, headers = mod.thumbnail(name,i)
+        assert headers["X-Frames"]=="5" and headers["X-Width"]=="96"
+        image = cv2.imdecode(np.frombuffer(data,np.uint8),1)
+        assert abs(image.mean() - batch[i].mean().item()*255)<5
 for f in (0,16,32):
     a,b,c,d = mod.canvas(rgb,32,0,0,32,f)
     assert torch.equal(a[:,:64,32:],rgb)
@@ -42,4 +49,4 @@ for f in (0,16,32):
     assert torch.equal(d,c.eq(0).float())
     plate = MiniMaxH3ReFramePlateT8.execute(a,b,24,c,d)[0]
     assert cell_noise_mask(plate).shape[-2:]==(6,8)
-print("PASS preview / video / image / T8 masks")
+print("PASS preview / video / seek / T8 masks")
