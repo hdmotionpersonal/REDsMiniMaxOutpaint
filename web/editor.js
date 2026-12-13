@@ -2,7 +2,7 @@ import { mountPreview } from "./preview_override.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
-const simpleFields = new Set(["prompt","seed","turbo","turbo_steps","normal_steps","outpaint_editor","h3_live"]);
+const simpleFields = new Set(["left","right","top","bottom","feather_px","prompt","seed","turbo","turbo_steps","normal_steps","outpaint_editor","h3_live"]);
 
 function setupModes(node, root) {
     const tabs = [...root.querySelectorAll("[data-mode]")];
@@ -30,7 +30,7 @@ function setupModes(node, root) {
                 if (!node.inputs.some(i => i.name===name)) node.addInput(name,type);
             }
         }
-        node.setSize([Math.max(540,node.size[0]), Math.max(simple ? 1170 : 1910,node.computeSize()[1])]);
+        node.setSize([Math.max(540,node.size[0]), Math.max(simple ? 1290 : 1910,node.computeSize()[1])]);
         node.setDirtyCanvas(true,true);
         if (user) node.graph?.change();
     }
