@@ -1,19 +1,64 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
+const simpleFields = new Set(["prompt","seed","turbo","turbo_steps","normal_steps","outpaint_editor","h3_live"]);
+
+function setupModes(node, root) {
+    const tabs = [...root.querySelectorAll("[data-mode]")];
+    const sockets = [["custom_sampler","SAMPLER"],["custom_sigmas","SIGMAS"]];
+    node.properties ??= {};
+    function apply(mode, user = false) {
+        const simple = mode !== "Advanced";
+        node.properties.redsMode = simple ? "Simple" : "Advanced";
+        for (const tab of tabs) {
+            const active = tab.dataset.mode === node.properties.redsMode;
+            tab.setAttribute("aria-pressed",String(active));
+            tab.style.background = active ? "#65e5d1" : "transparent";
+            tab.style.color = active ? "#102129" : "#bed0d5";
+        }
+        for (const w of node.widgets) {
+            if (!simpleFields.has(w.name)) w.hidden = simple;
+        }
+        // Preserve linked slots and their graph indices during configuration.
+        const optional = node.inputs.filter(i => sockets.some(([name]) => i.name===name));
+        if (simple && optional.every(i => i.link == null)) {
+            for (const slot of optional.reverse()) node.removeInput(node.inputs.indexOf(slot));
+        } else if (!simple) {
+            for (const [name,type] of sockets) {
+                if (!node.inputs.some(i => i.name===name)) node.addInput(name,type);
+            }
+        }
+        node.setSize([Math.max(540,node.size[0]), Math.max(simple ? 960 : 1700,node.computeSize()[1])]);
+        node.setDirtyCanvas(true,true);
+        if (user) node.graph?.change();
+    }
+    for (const tab of tabs) tab.onclick = () => apply(tab.dataset.mode,true);
+    const restore = () => apply(node.properties.redsMode);
+    const configured = node.onConfigure;
+    node.onConfigure = function(...args) { configured?.apply(this,args); queueMicrotask(restore); };
+    queueMicrotask(restore);
+}
+
 function editor(node) {
     const root = document.createElement("div");
     root.style.cssText = "display:flex;flex-direction:column;gap:6px;color:#d4e4e5;background:#15191e;padding:8px;box-sizing:border-box;font:12px system-ui;border-radius:8px";
-    root.innerHTML = `<div style="display:flex;align-items:center;gap:8px">
-        <button style="background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 12px;font-weight:600;cursor:pointer">Load Video</button><span style="flex:1"></span>
+    root.innerHTML = `<div style="display:flex;padding:3px;background:#0b0f14;border-radius:7px;gap:3px">
+        <button data-mode="Simple">Simple</button><button data-mode="Advanced">Advanced</button></div>
+        <div class="reds-tools" style="display:flex;align-items:center;gap:6px">
+        <button>Load Video</button><span style="flex:1"></span>
         <button title="Extend right and bottom to multiples of 32">Snap 32</button>
-        <button>Reset</button><button title="Fit canvas">Fit</button></div>
+        <button>Reset</button><button title="Fit canvas">100%</button></div>
         <canvas style="width:100%;height:230px;touch-action:none"></canvas>
         <div style="display:flex;gap:8px;align-items:center"><input type="range" min="0" max="0" value="0" style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
-    const [load, snap, reset, fit] = root.querySelectorAll("button");
+    for (const button of root.querySelectorAll("button")) {
+        button.style.cssText = "background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 11px;font:600 12px system-ui;cursor:pointer;white-space:nowrap";
+        if (button.dataset.mode) button.style.flex = "1";
+    }
+    const [load, snap, reset, fit] = root.querySelectorAll(".reds-tools button");
     const canvas = root.querySelector("canvas"), ctx = canvas.getContext("2d");
     const slider = root.querySelector("input"), count = root.querySelector("output");
     const status = root.querySelector("span");
+    status.style.cssText = "flex:1;text-align:center;font-size:11px;min-width:0";
     const widget = name => node.widgets.find(w => w.name === name);
     const get = name => Number(widget(name)?.value || 0);
     const sides = ["left","right","top","bottom"];
@@ -219,7 +264,7 @@ function editor(node) {
     }
     root.onpointerdown = e => e.stopPropagation();
     const dom = node.addDOMWidget("outpaint_editor","reds_canvas",root,{serialize:false,hideOnZoom:false});
-    dom.computeSize = width => [width,325];
+    dom.computeSize = width => [width,361];
     node.widgets.splice(node.widgets.indexOf(dom),1);
     node.widgets.splice(1,0,dom);
     const resize = new ResizeObserver(draw);
@@ -231,7 +276,7 @@ function editor(node) {
         disposeLive(); resize.disconnect(); removed?.apply(this,args);
     };
     refresh();
-    node.setSize([Math.max(530,node.size[0]), Math.max(1660,node.computeSize()[1])]);
+    setupModes(node,root);
     draw();
 }
 
@@ -240,11 +285,11 @@ function livePlayer(node) {
     panel.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:9px;background:#15191e;color:#dbebee;font:12px system-ui;box-sizing:border-box;border-radius:8px";
     panel.innerHTML = `<div style="display:flex;gap:10px;align-items:center">
         <b style="color:#65e5d1">H3 LIVE</b><span>Waiting for sampler</span>
-        <button style="margin-left:auto">Fullscreen</button></div>
+        </div>
         <img alt="" style="object-fit:contain;flex:1;min-height:0;width:100%;background:#0b0f14">
         <div style="display:flex;gap:8px;align-items:center">
         <button disabled>Pause</button><input type="range" min="0" max="0" value="0" disabled style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
-    const [full,play] = panel.querySelectorAll("button");
+    const play = panel.querySelector("button");
     const img = panel.querySelector("img"), range = panel.querySelector("input");
     const label = panel.querySelector("span"), count = panel.querySelector("output");
     let frames = [], index = 0, timer, fps = 12, paused = false, run;
@@ -273,7 +318,6 @@ function livePlayer(node) {
     };
     play.onclick = () => { paused = !paused; schedule(); };
     range.oninput = () => { paused = true; index = Number(range.value); render(); schedule(); };
-    full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : panel.requestFullscreen();
     panel.onpointerdown = e => e.stopPropagation();
     const view = node.addDOMWidget("h3_live","reds_video",panel,{serialize:false,hideOnZoom:false});
     view.computeSize = width => [width,310];
