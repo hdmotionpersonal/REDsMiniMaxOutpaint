@@ -1,0 +1,4 @@
+res/
+__pycache__/
+*.py[cod]
+.preview.*
