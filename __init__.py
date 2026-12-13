@@ -1,14 +1,5 @@
 """Red'sMiniMaxOutpaint — ComfyUI node."""
 import asyncio
-import base64
-import io
-from PIL import Image
-import logging
-import uuid
-import latent_preview
-import comfy.latent_formats
-import comfy.model_management
-import comfy.utils
 import sys
 import cv2
 from aiohttp import web
@@ -140,111 +131,16 @@ def optimize(model, p):
     return model
 
 
-def tiny_decoder():
-    from comfy.taesd.taesd import Block, Clamp, conv
-    from torch.nn import Sequential, ReLU, Upsample
-    path = folder_paths.get_full_path_or_raise("vae_approx", "taeh3.safetensors")
-    state = comfy.utils.load_torch_file(path, safe_load=True)
-    # Flat 24-channel TAEH3 with four spatial upscales.
-    layers = [Clamp(), conv(24,96), ReLU()]
-    for width, out, depth in [(96,96,3),(96,96,3),(96,64,3),(64,64,2)]:
-        layers.append(Block(width,out))
-        layers.extend(Block(out,out) for _ in range(depth-1))
-        layers.extend([Upsample(scale_factor=2),conv(out,out,bias=False)])
-    decoder = Sequential(*layers, Block(64,64),conv(64,3))
-    decoder.load_state_dict({k.removeprefix("decoder."):v for k,v in state.items()})
-    return decoder.eval()
-
-
-@torch.inference_mode()
-def render_preview(video, p, decoder=None, destination=None):
-    # Only read selected video tokens. Never modify the joint sampler tensor.
-    n = video.shape[2]
-    indices = torch.linspace(0, n-1, min(n,p["preview_frames"])).round().long()
-    selected = video[0].index_select(1, indices.to(video.device)).transpose(0,1)
-    limit = p["preview_max_resolution"]
-    if decoder is None:
-        lf = comfy.latent_formats.MiniMaxH3Video
-        x = selected.movedim(1,-1).cpu().float()
-        rgb = (x @ torch.tensor(lf.latent_rgb_factors) + torch.tensor(lf.latent_rgb_factors_bias) + 1) / 2
-    else:
-        # Independent stills avoid retaining a full-resolution clip on the GPU.
-        size = max(selected.shape[-2:])
-        if limit and size*16 > limit:
-            selected = torch.nn.functional.interpolate(selected.float(), size=[
-                max(1, round(d*limit/(16*size))) for d in selected.shape[-2:]], mode="area")
-        x = selected.to(next(decoder.parameters()))
-        rgb = torch.cat([decoder(f[None]).float().cpu() for f in x]).movedim(1,-1)
-    pictures = []
-    for frame in rgb.mul(255).clamp_(0,255).byte().numpy():
-        h,w = frame.shape[:2]
-        if limit and max(h,w) > limit:
-            scale = limit/max(h,w)
-            frame = cv2.resize(frame,(max(1,round(w*scale)),max(1,round(h*scale))))
-        pictures.append(Image.fromarray(frame))
-    times = [round(i*1000/p["preview_fps"]) for i in range(len(pictures)+1)]
-    with io.BytesIO() as stream:
-        pictures[0].save(stream, format="WEBP", save_all=True,
-                         append_images=pictures[1:], loop=0, method=2,
-                         duration=[b-a for a,b in zip(times,times[1:])],
-                         quality=p["preview_jpeg_quality"])
-        data = stream.getvalue()
-    if destination is not None:
-        try:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(data)
-        except OSError:
-            logging.warning("Could not save H3 WebP preview", exc_info=True)
-    return base64.b64encode(data).decode("ascii")
-
-
-def sample_live(guider, noise, sampler, sigmas, latent, uid, p):
-    total = len(sigmas)-1
-    bar = comfy.utils.ProgressBar(total)
-    native = None if p["suppress_default_preview"] else latent_preview.prepare_callback(guider.model_patcher, total)
-    run_id = uuid.uuid4().hex
-    directory = Path(folder_paths.get_output_directory()) / "reds_outpaint" / "previews" / run_id
-    client = getattr(server, "client_id", None)
-    decoder = None
-    if p["preview_decoder"] == "TAEH3":
-        try:
-            decoder = tiny_decoder().to(guider.model_patcher.load_device)
-        except Exception:
-            logging.warning("TAEH3 unavailable, using Latent RGB", exc_info=True)
-
-    def callback(step, x0, x, steps):
-        nonlocal decoder
-        if native:
-            native(step,x0,x,steps)
-        else:
-            bar.update_absolute(step+1,steps)
-        try:
-            video = x0.unbind()[0] if x0.is_nested else x0
-            if video.ndim != 5:
-                shapes = [part.shape for part in latent["samples"].unbind()]
-                video = comfy.utils.unpack_latents(video, shapes)[0]
-            destination = directory / f"step_{step+1:04d}.webp"
-            webp = render_preview(video,p,decoder,destination)
-            if not client:
-                return
-            server.send_sync("reds.h3.preview", {
-                "id": str(uid), "run": run_id, "step": step+1, "total": steps,
-                "fps": p["preview_fps"], "webp": webp,
-                "decoder": "TAEH3" if decoder is not None else "Latent RGB"}, client)
-        except comfy.model_management.InterruptProcessingException:
-            raise
-        except Exception:
-            decoder = None
-            logging.warning("H3 live preview skipped",exc_info=True)
-
-    sampled = guider.sample(noise.generate_noise(latent), latent["samples"], sampler, sigmas,
-                            denoise_mask=latent.get("noise_mask"), callback=callback,
-                            disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=noise.seed)
-    result = dict(latent)
-    result.pop("downscale_ratio_spacial",None)
-    result.pop("downscale_ratio_temporal",None)
-    result["samples"] = sampled.to(comfy.model_management.intermediate_device())
-    return result
+def attach_preview(model, uid, p):
+    from .preview_override import _PreviewOverrideWrapper
+    from comfy.patcher_extension import WrappersMP
+    decoder = "taeh3.safetensors" if p["preview_decoder"] == "TAEH3" else "none"
+    patched = model.clone()
+    patched.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, "reds_h3_override",
+        _PreviewOverrideWrapper(p["preview_max_resolution"], str(uid), p["preview_jpeg_quality"],
+                                p["suppress_default_preview"], p["preview_frames"], p["preview_fps"],
+                                tiny_vae=decoder))
+    return patched
 
 
 class RedsOutpaint:
@@ -327,12 +223,11 @@ class RedsOutpaint:
         if sampler is None:
             sampler = call("KSamplerSelect", p["sampler"])[0]
         model = optimize(model, p)
+        if p["live_preview"]:
+            model = attach_preview(model, unique_id, p)
         guider = call("BasicGuider", model, positive)[0]
         noise = call("RandomNoise", p["seed"])[0]
-        if p["live_preview"]:
-            sampled = sample_live(guider, noise, sampler, sigmas, latent, unique_id, p)
-        else:
-            sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
+        sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
         return outputs(sampled, audio, fps)
 
 
