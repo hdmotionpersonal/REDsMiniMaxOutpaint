@@ -33,7 +33,17 @@ with tempfile.TemporaryDirectory() as tmp:
     for i in range(5):
         writer.write(np.full((64,96,3),i*50,dtype=np.uint8))
     writer.release()
-    batch = mod.frames(name)
+    batch, silent, fps = mod.frames(name)
+    assert fps == 24.0 and silent["waveform"].shape == (1,2,10000)
+    assert not silent["waveform"].any()
+    import subprocess, shutil
+    if shutil.which("ffmpeg"):
+        subprocess.run(["ffmpeg","-loglevel","error","-i",str(Path(tmp)/name),"-f","lavfi",
+            "-i","sine=frequency=440:sample_rate=44100:duration=0.21","-c:v","copy","-c:a","pcm_s16le",
+            str(Path(tmp)/"tone.mov")],check=True)
+        _, sound, fps = mod.frames("tone.mov")
+        assert sound["sample_rate"] == 44100 and sound["waveform"].abs().max() > 0.01
+        print("PASS source audio 44100 Hz and FPS",fps)
     assert batch.shape == rgb.shape
     for i in (0,2,4):
         data, headers = mod.thumbnail(name,i)
@@ -82,3 +92,9 @@ for a,b in [(False,False),(True,False),(False,True),(True,True)]:
     mod.optimize(None,dict(settings,low_vram_attention=a,chunk_feed_forward=b))
     assert len(calls)==int(a)+int(b)
 print("PASS optimization switches")
+
+assert node.RETURN_TYPES == ("LATENT","AUDIO","FLOAT")
+split, audio_out, rate = mod.outputs({"samples":av,"noise_mask":av},silent,fps)
+assert split["samples"] is video and split["noise_mask"] is video
+assert audio_out is silent and rate == 24.0 and type(rate) is float
+print("PASS video_latent / audio / fps")

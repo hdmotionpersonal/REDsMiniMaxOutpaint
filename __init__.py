@@ -52,7 +52,18 @@ def frames(filename):
     fps = float(video.get_frame_rate())
     if fps != 24:
         raise ValueError(f"H3 ReFrame requires 24 fps, received {fps}.")
-    return video.get_components().images[..., :3]
+    source = video.get_components()
+    audio = source.audio
+    if audio is None:
+        audio = {"waveform": torch.zeros(1, 2, round(len(source.images)*48000/fps), device="cpu"),
+                 "sample_rate": 48000}
+    return source.images[..., :3], audio, fps
+
+
+def outputs(sampled, audio, fps):
+    from comfy_extras.nodes_lt import LTXVSeparateAVLatent
+    video = LTXVSeparateAVLatent.execute(sampled)[0]
+    return video, audio, float(fps)
 
 
 def thumbnail(filename, index):
@@ -225,8 +236,8 @@ def sample_live(guider, noise, sampler, sigmas, latent, uid, p):
 class RedsOutpaint:
     CATEGORY = "Red's/MiniMax H3"
     FUNCTION = "run"
-    RETURN_TYPES = ("LATENT",)
-    RETURN_NAMES = ("av_latent",)
+    RETURN_TYPES = ("LATENT", "AUDIO", "FLOAT")
+    RETURN_NAMES = ("video_latent", "audio", "fps")
     OUTPUT_NODE = True
     DESCRIPTION = "Load Video, edit margins and run. H3 requires 24 fps."
 
@@ -274,8 +285,7 @@ class RedsOutpaint:
         return video_path(source_file).stat().st_mtime_ns if source_file else None
 
     def run(self, source_file, unique_id=None, **p):
-        rgb = frames(source_file)
-        fps = 24
+        rgb, audio, fps = frames(source_file)
         if p["turbo"] and (p["turbo_lora"] == "None" or not p["turbo_strength"]):
             raise ValueError("Choose a Turbo LoRA and nonzero strength or disable Turbo.")
         padded, hole, alpha, protect = canvas(
@@ -306,8 +316,10 @@ class RedsOutpaint:
         guider = call("BasicGuider", model, positive)[0]
         noise = call("RandomNoise", p["seed"])[0]
         if p["live_preview"]:
-            return (sample_live(guider, noise, sampler, sigmas, latent, unique_id, p),)
-        return (call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0],)
+            sampled = sample_live(guider, noise, sampler, sigmas, latent, unique_id, p)
+        else:
+            sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
+        return outputs(sampled, audio, fps)
 
 
 NODE_CLASS_MAPPINGS = {NAME: RedsOutpaint}
