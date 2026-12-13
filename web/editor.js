@@ -285,7 +285,7 @@ function livePlayer(node) {
     const panel = document.createElement("div");
     panel.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:9px;background:#15191e;color:#dbebee;font:12px system-ui;box-sizing:border-box;border-radius:8px";
     panel.innerHTML = `<div style="display:flex;gap:10px;align-items:center">
-        <select title="Preview step" style="max-width:100px"><option value="live">Live</option></select><span>Waiting for sampler</span>
+        <b style="color:#65e5d1">H3 LIVE</b><span>Waiting for sampler</span>
         <label style="margin-left:auto;display:flex;gap:6px;align-items:center">FPS
         <input type="range" min="1" max="60" style="width:110px;accent-color:#65e5d1">
         <strong style="min-width:2ch"></strong></label></div>
@@ -298,10 +298,9 @@ function livePlayer(node) {
     const speed = panel.querySelector("label input"), readout = panel.querySelector("strong");
     const fpsWidget = node.widgets.find(w => w.name === "preview_fps");
     const label = panel.querySelector("span"), count = panel.querySelector("output");
-    let frames = [], index = 0, timer, fps = 12, paused = false, run;
-    const screen = panel.querySelector("canvas"), ctx = screen.getContext("2d");
-    const steps = panel.querySelector("select"), history = new Map();
-    let generation = 0, latest, fallback;
+    let frames = [], index = 0, timer, fps = 12, paused = false;
+    let screen = panel.querySelector("canvas"), ctx = screen.getContext("2d");
+    let generation = 0, fallback, activeDecoder;
     const release = list => list.forEach(frame => frame.close());
     const render = () => {
         if (!frames.length) return;
@@ -335,13 +334,15 @@ function livePlayer(node) {
     const configured = node.onConfigure;
     node.onConfigure = function(...args) { configured?.apply(this,args); syncSpeed(); };
     syncSpeed();
-    async function showStep(step) {
-        const item = history.get(step);
-        if (!item) return;
+    async function showStep(item) {
+        const {step} = item;
         const token = ++generation, next = [];
+        activeDecoder?.close();
         let decoder;
+        const bytes = Uint8Array.from(atob(item.webp),c=>c.charCodeAt(0));
         try {
-            decoder = new ImageDecoder({data:await item.blob.arrayBuffer(),type:"image/webp"});
+            decoder = new ImageDecoder({data:bytes,type:"image/webp"});
+            activeDecoder = decoder;
             await decoder.tracks.ready;
             const length = decoder.tracks.selectedTrack.frameCount;
             for (let i=0;i<length;i++) {
@@ -351,16 +352,25 @@ function livePlayer(node) {
             if (!length) throw new Error("Empty preview");
         } catch {
             release(next); next.length = 0;
-        } finally { decoder?.close(); }
+        } finally {
+            if (activeDecoder===decoder) activeDecoder = null;
+            if (token===generation) decoder?.close();
+        }
         if (token!==generation) return;
-        const wasPlaying = frames.length>1;
+        clearInterval(timer);
+        index = 0;
+        paused = false;
+        const fresh = screen.cloneNode(false);
+        screen.replaceWith(fresh);
+        screen = fresh;
+        ctx = screen.getContext("2d");
         release(frames);
         frames = next;
         if (fallback) URL.revokeObjectURL(fallback);
         screen.style.display = frames.length ? "block" : "none";
         img.style.display = frames.length ? "none" : "block";
         if (!frames.length) {
-            fallback = URL.createObjectURL(item.blob);
+            fallback = URL.createObjectURL(new Blob([bytes],{type:"image/webp"}));
             img.src = fallback;
             count.textContent = "Native WebP";
         }
@@ -369,21 +379,11 @@ function livePlayer(node) {
         range.max = Math.max(0,frames.length-1);
         play.disabled = range.disabled = frames.length<2;
         render();
-        if (wasPlaying !== (frames.length>1)) schedule();
+        schedule();
     }
-    steps.onchange = () => showStep(steps.value==="live" ? latest : Number(steps.value));
     const receive = ({detail:d}) => {
         if (String(node.id)!==String(d.id) || !d.webp) return;
-        if (run !== d.run) {
-            run = d.run; index = 0; paused = false;
-            history.clear(); steps.options.length = 1; steps.value = "live";
-            clearInterval(timer); release(frames); frames = [];
-        }
-        latest = d.step;
-        if (!history.has(latest)) steps.add(new Option("Step "+latest,String(latest)));
-        const bytes = Uint8Array.from(atob(d.webp),c=>c.charCodeAt(0));
-        history.set(latest,{blob:new Blob([bytes],{type:"image/webp"}),total:d.total,decoder:d.decoder});
-        if (steps.value==="live") showStep(latest);
+        showStep(d);
     };
     play.onclick = () => { paused = !paused; schedule(); };
     range.oninput = () => { paused = true; index = Number(range.value); render(); schedule(); };
@@ -391,7 +391,7 @@ function livePlayer(node) {
     const view = node.addDOMWidget("h3_live","reds_video",panel,{serialize:false,hideOnZoom:false});
     view.computeSize = width => [width,310];
     api.addEventListener("reds.h3.preview",receive);
-    return () => { ++generation; release(frames); history.clear(); if(fallback) URL.revokeObjectURL(fallback); clearInterval(timer); api.removeEventListener("reds.h3.preview",receive); };
+    return () => { ++generation; activeDecoder?.close(); release(frames); if(fallback) URL.revokeObjectURL(fallback); clearInterval(timer); api.removeEventListener("reds.h3.preview",receive); };
 }
 
 app.registerExtension({
