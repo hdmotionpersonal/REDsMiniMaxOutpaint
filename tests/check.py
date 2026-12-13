@@ -68,6 +68,8 @@ settings.update(preview_frames=3, preview_every=2, preview_decoder="Latent RGB")
 video = torch.rand(1,24,5,4,6)
 av = NestedTensor((video,torch.rand(1,32,2,12)))
 original = video.clone()
+preview_dir = tempfile.TemporaryDirectory()
+folder_paths.set_output_directory(preview_dir.name)
 messages = []
 mod.server = SimpleNamespace(client_id="test",send_sync=lambda event,data,sid:messages.append(data))
 def sample(noise,samples,sampler,sigmas,**kwargs):
@@ -81,8 +83,12 @@ for mode in ["Latent RGB","TAEH3"]:
     messages.clear()
     result = mod.sample_live(SimpleNamespace(sample=sample,model_patcher=SimpleNamespace(load_device="cpu")),
         SimpleNamespace(seed=2,generate_noise=lambda _:None),None,range(5),{"samples":av},"9",settings)
-    assert [m["step"] for m in messages]==[1,3,4]
-    assert all(m["decoder"]==mode and len(m["frames"])==3 for m in messages)
+    assert [m["step"] for m in messages]==[1,2,3,4]
+    assert all(m["decoder"]==mode and base64.b64decode(m["webp"])[8:12]==b"WEBP" for m in messages)
+    files = sorted((Path(preview_dir.name)/"reds_outpaint"/"previews"/messages[0]["run"]).glob("*.webp"))
+    assert len(files)==4
+    with mod.Image.open(files[-1]) as clip:
+        assert clip.n_frames==3
     assert torch.equal(original,video)
     print("PASS",mode)
 calls=[]

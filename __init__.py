@@ -1,6 +1,8 @@
 """Red'sMiniMaxOutpaint — ComfyUI node."""
 import asyncio
 import base64
+import io
+from PIL import Image
 import logging
 import uuid
 import latent_preview
@@ -155,7 +157,7 @@ def tiny_decoder():
 
 
 @torch.inference_mode()
-def render_preview(video, p, decoder=None):
+def render_preview(video, p, decoder=None, destination=None):
     # Only read selected video tokens. Never modify the joint sampler tensor.
     n = video.shape[2]
     indices = torch.linspace(0, n-1, min(n,p["preview_frames"])).round().long()
@@ -173,17 +175,27 @@ def render_preview(video, p, decoder=None):
                 max(1, round(d*limit/(16*size))) for d in selected.shape[-2:]], mode="area")
         x = selected.to(next(decoder.parameters()))
         rgb = torch.cat([decoder(f[None]).float().cpu() for f in x]).movedim(1,-1)
-    result = []
+    pictures = []
     for frame in rgb.mul(255).clamp_(0,255).byte().numpy():
         h,w = frame.shape[:2]
         if limit and max(h,w) > limit:
             scale = limit/max(h,w)
             frame = cv2.resize(frame,(max(1,round(w*scale)),max(1,round(h*scale))))
-        ok, data = cv2.imencode(".jpg", frame[:,:,::-1], [cv2.IMWRITE_JPEG_QUALITY,p["preview_jpeg_quality"]])
-        if not ok:
-            raise ValueError("JPEG encoding failed")
-        result.append(base64.b64encode(data).decode("ascii"))
-    return result
+        pictures.append(Image.fromarray(frame))
+    times = [round(i*1000/p["preview_fps"]) for i in range(len(pictures)+1)]
+    with io.BytesIO() as stream:
+        pictures[0].save(stream, format="WEBP", save_all=True,
+                         append_images=pictures[1:], loop=0, method=2,
+                         duration=[b-a for a,b in zip(times,times[1:])],
+                         quality=p["preview_jpeg_quality"])
+        data = stream.getvalue()
+    if destination is not None:
+        try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+        except OSError:
+            logging.warning("Could not save H3 WebP preview", exc_info=True)
+    return base64.b64encode(data).decode("ascii")
 
 
 def sample_live(guider, noise, sampler, sigmas, latent, uid, p):
@@ -191,6 +203,7 @@ def sample_live(guider, noise, sampler, sigmas, latent, uid, p):
     bar = comfy.utils.ProgressBar(total)
     native = None if p["suppress_default_preview"] else latent_preview.prepare_callback(guider.model_patcher, total)
     run_id = uuid.uuid4().hex
+    directory = Path(folder_paths.get_output_directory()) / "reds_outpaint" / "previews" / run_id
     client = getattr(server, "client_id", None)
     decoder = None
     if p["preview_decoder"] == "TAEH3":
@@ -205,17 +218,18 @@ def sample_live(guider, noise, sampler, sigmas, latent, uid, p):
             native(step,x0,x,steps)
         else:
             bar.update_absolute(step+1,steps)
-        if not client or (step % p["preview_every"] and step+1 != steps):
-            return
         try:
             video = x0.unbind()[0] if x0.is_nested else x0
             if video.ndim != 5:
                 shapes = [part.shape for part in latent["samples"].unbind()]
                 video = comfy.utils.unpack_latents(video, shapes)[0]
-            frames = render_preview(video,p,decoder)
+            destination = directory / f"step_{step+1:04d}.webp"
+            webp = render_preview(video,p,decoder,destination)
+            if not client:
+                return
             server.send_sync("reds.h3.preview", {
                 "id": str(uid), "run": run_id, "step": step+1, "total": steps,
-                "fps": p["preview_fps"], "frames": frames,
+                "fps": p["preview_fps"], "webp": webp,
                 "decoder": "TAEH3" if decoder is not None else "Latent RGB"}, client)
         except comfy.model_management.InterruptProcessingException:
             raise
@@ -271,7 +285,7 @@ class RedsOutpaint:
             "ffn_chunks": integer(8,64,1),
             "seq_threshold": ("INT", {"default":4096, "min":256, "max":262144, "step":256}),
             "live_preview": ("BOOLEAN", {"default":True}),
-            "preview_decoder": (["Latent RGB","TAEH3"],),
+            "preview_decoder": (["TAEH3","Latent RGB"],),
             "preview_frames": integer(12,128,1),
             "preview_fps": integer(12,60,1),
             "preview_every": integer(1,100,1),

@@ -17,7 +17,7 @@ function setupModes(node, root) {
             tab.style.color = active ? "#102129" : "#bed0d5";
         }
         for (const w of node.widgets) {
-            if (w.name === "source_file") w.hidden = true;
+            if (["source_file","preview_every","preview_fps"].includes(w.name)) w.hidden = true;
             else if (!simpleFields.has(w.name)) w.hidden = simple;
         }
         // Preserve linked slots and their graph indices during configuration.
@@ -285,19 +285,32 @@ function livePlayer(node) {
     const panel = document.createElement("div");
     panel.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:9px;background:#15191e;color:#dbebee;font:12px system-ui;box-sizing:border-box;border-radius:8px";
     panel.innerHTML = `<div style="display:flex;gap:10px;align-items:center">
-        <b style="color:#65e5d1">H3 LIVE</b><span>Waiting for sampler</span>
-        </div>
-        <img alt="" style="object-fit:contain;flex:1;min-height:0;width:100%;background:#0b0f14">
+        <select title="Preview step" style="max-width:100px"><option value="live">Live</option></select><span>Waiting for sampler</span>
+        <label style="margin-left:auto;display:flex;gap:6px;align-items:center">FPS
+        <input type="range" min="1" max="60" style="width:110px;accent-color:#65e5d1">
+        <strong style="min-width:2ch"></strong></label></div>
+        <canvas style="object-fit:contain;flex:1;min-height:0;width:100%;background:#0b0f14"></canvas>
+        <img style="display:none;object-fit:contain;flex:1;min-height:0;width:100%">
         <div style="display:flex;gap:8px;align-items:center">
         <button disabled>Pause</button><input type="range" min="0" max="0" value="0" disabled style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
     const play = panel.querySelector("button");
-    const img = panel.querySelector("img"), range = panel.querySelector("input");
+    const img = panel.querySelector("img"), range = panel.querySelector("button + input");
+    const speed = panel.querySelector("label input"), readout = panel.querySelector("strong");
+    const fpsWidget = node.widgets.find(w => w.name === "preview_fps");
     const label = panel.querySelector("span"), count = panel.querySelector("output");
     let frames = [], index = 0, timer, fps = 12, paused = false, run;
+    const screen = panel.querySelector("canvas"), ctx = screen.getContext("2d");
+    const steps = panel.querySelector("select"), history = new Map();
+    let generation = 0, latest, fallback;
+    const release = list => list.forEach(frame => frame.close());
     const render = () => {
         if (!frames.length) return;
         index %= frames.length;
-        img.src = "data:image/jpeg;base64,"+frames[index];
+        const frame = frames[index];
+        if (screen.width!==frame.displayWidth || screen.height!==frame.displayHeight) {
+            screen.width = frame.displayWidth; screen.height = frame.displayHeight;
+        }
+        ctx.drawImage(frame,0,0);
         range.value = index;
         count.textContent = (index+1)+" / "+frames.length+" · "+fps+" fps";
     };
@@ -308,14 +321,69 @@ function livePlayer(node) {
             if (!node.flags?.collapsed && !document.hidden) { index++; render(); }
         },1000/fps);
     }
-    const receive = ({detail:d}) => {
-        if (String(node.id)!==String(d.id) || !d.frames?.length) return;
-        if (run !== d.run) { run = d.run; index = 0; paused = false; }
-        frames = d.frames; fps = d.fps;
-        label.textContent = "Step "+d.step+" / "+d.total+" · "+d.decoder;
-        range.max = frames.length-1;
-        play.disabled = range.disabled = frames.length<2;
+    function syncSpeed() {
+        fps = Math.max(1,Math.min(60,Number(fpsWidget.value)||12));
+        speed.value = fps;
+        readout.textContent = fps;
         render(); schedule();
+    }
+    speed.oninput = () => {
+        fpsWidget.value = Number(speed.value);
+        syncSpeed();
+    };
+    speed.onchange = () => node.graph?.change();
+    const configured = node.onConfigure;
+    node.onConfigure = function(...args) { configured?.apply(this,args); syncSpeed(); };
+    syncSpeed();
+    async function showStep(step) {
+        const item = history.get(step);
+        if (!item) return;
+        const token = ++generation, next = [];
+        let decoder;
+        try {
+            decoder = new ImageDecoder({data:await item.blob.arrayBuffer(),type:"image/webp"});
+            await decoder.tracks.ready;
+            const length = decoder.tracks.selectedTrack.frameCount;
+            for (let i=0;i<length;i++) {
+                next.push((await decoder.decode({frameIndex:i})).image);
+                if (token!==generation) { release(next); return; }
+            }
+            if (!length) throw new Error("Empty preview");
+        } catch {
+            release(next); next.length = 0;
+        } finally { decoder?.close(); }
+        if (token!==generation) return;
+        const wasPlaying = frames.length>1;
+        release(frames);
+        frames = next;
+        if (fallback) URL.revokeObjectURL(fallback);
+        screen.style.display = frames.length ? "block" : "none";
+        img.style.display = frames.length ? "none" : "block";
+        if (!frames.length) {
+            fallback = URL.createObjectURL(item.blob);
+            img.src = fallback;
+            count.textContent = "Native WebP";
+        }
+        speed.disabled = !frames.length;
+        label.textContent = "Step "+step+" / "+item.total+" · "+item.decoder;
+        range.max = Math.max(0,frames.length-1);
+        play.disabled = range.disabled = frames.length<2;
+        render();
+        if (wasPlaying !== (frames.length>1)) schedule();
+    }
+    steps.onchange = () => showStep(steps.value==="live" ? latest : Number(steps.value));
+    const receive = ({detail:d}) => {
+        if (String(node.id)!==String(d.id) || !d.webp) return;
+        if (run !== d.run) {
+            run = d.run; index = 0; paused = false;
+            history.clear(); steps.options.length = 1; steps.value = "live";
+            clearInterval(timer); release(frames); frames = [];
+        }
+        latest = d.step;
+        if (!history.has(latest)) steps.add(new Option("Step "+latest,String(latest)));
+        const bytes = Uint8Array.from(atob(d.webp),c=>c.charCodeAt(0));
+        history.set(latest,{blob:new Blob([bytes],{type:"image/webp"}),total:d.total,decoder:d.decoder});
+        if (steps.value==="live") showStep(latest);
     };
     play.onclick = () => { paused = !paused; schedule(); };
     range.oninput = () => { paused = true; index = Number(range.value); render(); schedule(); };
@@ -323,7 +391,7 @@ function livePlayer(node) {
     const view = node.addDOMWidget("h3_live","reds_video",panel,{serialize:false,hideOnZoom:false});
     view.computeSize = width => [width,310];
     api.addEventListener("reds.h3.preview",receive);
-    return () => { clearInterval(timer); api.removeEventListener("reds.h3.preview",receive); };
+    return () => { ++generation; release(frames); history.clear(); if(fallback) URL.revokeObjectURL(fallback); clearInterval(timer); api.removeEventListener("reds.h3.preview",receive); };
 }
 
 app.registerExtension({
