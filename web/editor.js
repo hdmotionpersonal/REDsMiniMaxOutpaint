@@ -17,7 +17,8 @@ function setupModes(node, root) {
             tab.style.color = active ? "#102129" : "#bed0d5";
         }
         for (const w of node.widgets) {
-            if (!simpleFields.has(w.name)) w.hidden = simple;
+            if (w.name === "source_file") w.hidden = true;
+            else if (!simpleFields.has(w.name)) w.hidden = simple;
         }
         // Preserve linked slots and their graph indices during configuration.
         const optional = node.inputs.filter(i => sockets.some(([name]) => i.name===name));
