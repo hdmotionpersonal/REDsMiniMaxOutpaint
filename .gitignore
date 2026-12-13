@@ -1,4 +1,5 @@
 res/
 __pycache__/
 *.py[cod]
-.preview.*
+.preview*.html
+.preview*.png

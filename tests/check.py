@@ -50,3 +50,35 @@ for f in (0,16,32):
     plate = MiniMaxH3ReFramePlateT8.execute(a,b,24,c,d)[0]
     assert cell_noise_mask(plate).shape[-2:]==(6,8)
 print("PASS preview / video / seek / T8 masks")
+from comfy.nested_tensor import NestedTensor
+from types import SimpleNamespace
+import base64
+settings = {k:v[1]["default"] for k,v in schema["required"].items() if len(v)>1}
+settings.update(preview_frames=3, preview_every=2, preview_decoder="Latent RGB")
+video = torch.rand(1,24,5,4,6)
+av = NestedTensor((video,torch.rand(1,32,2,12)))
+original = video.clone()
+messages = []
+mod.server = SimpleNamespace(client_id="test",send_sync=lambda event,data,sid:messages.append(data))
+def sample(noise,samples,sampler,sigmas,**kwargs):
+    for i in range(4):
+        kwargs["callback"](i,samples,samples,4)
+    return samples
+for mode in ["Latent RGB","TAEH3"]:
+    if mode == "TAEH3" and not folder_paths.get_full_path("vae_approx","taeh3.safetensors"):
+        continue
+    settings["preview_decoder"]=mode
+    messages.clear()
+    result = mod.sample_live(SimpleNamespace(sample=sample,model_patcher=SimpleNamespace(load_device="cpu")),
+        SimpleNamespace(seed=2,generate_noise=lambda _:None),None,range(5),{"samples":av},"9",settings)
+    assert [m["step"] for m in messages]==[1,3,4]
+    assert all(m["decoder"]==mode and len(m["frames"])==3 for m in messages)
+    assert torch.equal(original,video)
+    print("PASS",mode)
+calls=[]
+mod.call=lambda *args: calls.append(args) or (args[1],)
+for a,b in [(False,False),(True,False),(False,True),(True,True)]:
+    calls.clear()
+    mod.optimize(None,dict(settings,low_vram_attention=a,chunk_feed_forward=b))
+    assert len(calls)==int(a)+int(b)
+print("PASS optimization switches")

@@ -7,10 +7,10 @@ function editor(node) {
     root.innerHTML = `<div style="display:flex;align-items:center;gap:8px">
         <button style="background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 12px;font-weight:600;cursor:pointer">Load Video</button><span style="flex:1"></span>
         <button title="Extend right and bottom to multiples of 32">Snap 32</button>
-        <button>Reset</button></div>
+        <button>Reset</button><button title="Fit canvas">Fit</button></div>
         <canvas style="width:100%;height:230px;touch-action:none"></canvas>
         <div style="display:flex;gap:8px;align-items:center"><input type="range" min="0" max="0" value="0" style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
-    const [load, snap, reset] = root.querySelectorAll("button");
+    const [load, snap, reset, fit] = root.querySelectorAll("button");
     const canvas = root.querySelector("canvas"), ctx = canvas.getContext("2d");
     const slider = root.querySelector("input"), count = root.querySelector("output");
     const status = root.querySelector("span");
@@ -18,6 +18,22 @@ function editor(node) {
     const get = name => Number(widget(name)?.value || 0);
     const sides = ["left","right","top","bottom"];
     let meta, image, serial = 0, drag, box, request;
+    let zoom = 1, offsetX = 0, offsetY = 0, pan;
+    function fitView() { zoom = 1; offsetX = offsetY = 0; draw(); }
+    fit.onclick = fitView;
+    canvas.ondblclick = fitView;
+    canvas.addEventListener("wheel", e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!meta || drag || pan) return;
+        const [x,y] = point(e);
+        const next = Math.min(16,Math.max(.2,zoom*Math.exp(-e.deltaY*(e.deltaMode ? .04 : .0015))));
+        const ratio = next/zoom;
+        offsetX = offsetX*ratio + (x-canvas.clientWidth/2)*(1-ratio);
+        offsetY = offsetY*ratio + (y-115)*(1-ratio);
+        zoom = next;
+        draw();
+    },{passive:false});
     const clamp = v => Math.max(0, Math.min(8192, Math.round(v)));
     function put(name, value) {
         const w = widget(name);
@@ -42,10 +58,11 @@ function editor(node) {
         const {width:w, height:h} = meta;
         const [l,r,t,b] = sides.map(get);
         const W = w+l+r, H = h+t+b;
-        const s = drag?.scale ?? Math.min((width-44)/W, (height-40)/H);
-        const x = drag?.x ?? (width-W*s)/2+l*s, y = drag?.y ?? (height-H*s)/2+t*s;
+        const s = drag?.scale ?? zoom*Math.min((width-44)/W, (height-40)/H);
+        const x = drag?.x ?? (width-W*s)/2+l*s+offsetX, y = drag?.y ?? (height-H*s)/2+t*s+offsetY;
         const L = x-l*s, R = x+(w+r)*s, T = y-t*s, B = y+(h+b)*s;
         box = {L,R,T,B,x,y,scale:s};
+        fit.textContent = Math.round(zoom*100)+"%";
         const valid = !(W%32 || H%32) && W*H>w*h;
         const color = valid ? "#65e5d1" : "#ffad69";
         const f = Math.floor(get("feather_px")*get("feather_strength")/100 + .5);
@@ -84,13 +101,20 @@ function editor(node) {
     }
     canvas.onpointerdown = e => {
         const edges = hit(...point(e));
-        if (!edges.length) return;
-        drag = {...box, edges};
+        if (!box) return;
+        if (e.button === 1 || !edges.length) {
+            const [x,y] = point(e);
+            pan = [x-offsetX,y-offsetY];
+        } else drag = {...box, edges};
         canvas.setPointerCapture(e.pointerId);
         e.preventDefault();
     };
     canvas.onpointermove = e => {
         const [x,y] = point(e);
+        if (pan) {
+            offsetX = x-pan[0]; offsetY = y-pan[1];
+            canvas.style.cursor = "grabbing"; draw(); return;
+        }
         const edges = drag?.edges ?? hit(x,y);
         canvas.style.cursor = edges.length===2 ? (["lefttop","rightbottom"].includes(edges.join(""))?"nwse-resize":"nesw-resize")
             : edges.length ? (sides.indexOf(edges[0])<2?"ew-resize":"ns-resize") : "default";
@@ -105,7 +129,7 @@ function editor(node) {
         }
         draw();
     };
-    canvas.onlostpointercapture = () => { drag = null; draw(); };
+    canvas.onlostpointercapture = () => { drag = pan = null; draw(); };
     snap.onclick = () => {
         if (!meta) return;
         for (const [a,b,size] of [["left","right",meta.width],["top","bottom",meta.height]])
@@ -152,6 +176,7 @@ function editor(node) {
         status.textContent = "";
         count.textContent = source.value ? "Loading…" : "—";
         draw();
+        fitView();
         showFrame(0);
     }
     picker.onchange = async () => {
@@ -199,14 +224,61 @@ function editor(node) {
     node.widgets.splice(1,0,dom);
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
+    const disposeLive = livePlayer(node);
     const removed = node.onRemoved;
     node.onRemoved = function(...args) {
         ++serial; controller?.abort(); clearTimeout(request); image?.close();
-        resize.disconnect(); removed?.apply(this,args);
+        disposeLive(); resize.disconnect(); removed?.apply(this,args);
     };
     refresh();
-    node.setSize([Math.max(530,node.size[0]), Math.max(1080,node.computeSize()[1])]);
+    node.setSize([Math.max(530,node.size[0]), Math.max(1660,node.computeSize()[1])]);
     draw();
+}
+
+function livePlayer(node) {
+    const panel = document.createElement("div");
+    panel.style.cssText = "display:flex;flex-direction:column;gap:6px;padding:9px;background:#15191e;color:#dbebee;font:12px system-ui;box-sizing:border-box;border-radius:8px";
+    panel.innerHTML = `<div style="display:flex;gap:10px;align-items:center">
+        <b style="color:#65e5d1">H3 LIVE</b><span>Waiting for sampler</span>
+        <button style="margin-left:auto">Fullscreen</button></div>
+        <img alt="" style="object-fit:contain;flex:1;min-height:0;width:100%;background:#0b0f14">
+        <div style="display:flex;gap:8px;align-items:center">
+        <button disabled>Pause</button><input type="range" min="0" max="0" value="0" disabled style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
+    const [full,play] = panel.querySelectorAll("button");
+    const img = panel.querySelector("img"), range = panel.querySelector("input");
+    const label = panel.querySelector("span"), count = panel.querySelector("output");
+    let frames = [], index = 0, timer, fps = 12, paused = false, run;
+    const render = () => {
+        if (!frames.length) return;
+        index %= frames.length;
+        img.src = "data:image/jpeg;base64,"+frames[index];
+        range.value = index;
+        count.textContent = (index+1)+" / "+frames.length+" · "+fps+" fps";
+    };
+    function schedule() {
+        clearInterval(timer);
+        play.textContent = paused ? "Play" : "Pause";
+        if (!paused && frames.length>1) timer = setInterval(() => {
+            if (!node.flags?.collapsed && !document.hidden) { index++; render(); }
+        },1000/fps);
+    }
+    const receive = ({detail:d}) => {
+        if (String(node.id)!==String(d.id) || !d.frames?.length) return;
+        if (run !== d.run) { run = d.run; index = 0; paused = false; }
+        frames = d.frames; fps = d.fps;
+        label.textContent = "Step "+d.step+" / "+d.total+" · "+d.decoder;
+        range.max = frames.length-1;
+        play.disabled = range.disabled = frames.length<2;
+        render(); schedule();
+    };
+    play.onclick = () => { paused = !paused; schedule(); };
+    range.oninput = () => { paused = true; index = Number(range.value); render(); schedule(); };
+    full.onclick = () => document.fullscreenElement ? document.exitFullscreen() : panel.requestFullscreen();
+    panel.onpointerdown = e => e.stopPropagation();
+    const view = node.addDOMWidget("h3_live","reds_video",panel,{serialize:false,hideOnZoom:false});
+    view.computeSize = width => [width,310];
+    api.addEventListener("reds.h3.preview",receive);
+    return () => { clearInterval(timer); api.removeEventListener("reds.h3.preview",receive); };
 }
 
 app.registerExtension({
