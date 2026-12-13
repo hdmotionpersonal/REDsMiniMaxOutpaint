@@ -7,20 +7,20 @@ import cv2
 import numpy as np
 
 base = Path(sys.argv[1]).resolve()
-sys.path[:0] = [str(base), str(base / "custom_nodes/comfyui-minimax-h3-audio-T8")]
+sys.path.insert(0, str(base))
 sys.argv[:] = [sys.argv[0], "--cpu"]
 import comfy.options
 comfy.options.enable_args_parsing()
 import torch
 import nodes
 import folder_paths
-from h3_t8.nodes_reframe import MiniMaxH3ReFramePlateT8
-from h3_t8.reframe import cell_noise_mask
+
 
 spec = importlib.util.spec_from_file_location("reds", Path(__file__).resolve().parents[1] / "__init__.py")
 mod = importlib.util.module_from_spec(spec)
 sys.modules["reds"] = mod
 spec.loader.exec_module(mod)
+from reds.h3_runtime.reframe import cell_noise_mask
 node = mod.RedsOutpaint()
 schema = node.INPUT_TYPES()
 print({k:v[1]["default"] for k,v in schema["required"].items() if k in
@@ -58,9 +58,9 @@ for f in (0,16,32):
     assert (c[0,0,32:]>0).sum()==f
     assert (c[0,:64,-1]>0).sum()==f
     assert torch.equal(d,c.eq(0).float())
-    plate = MiniMaxH3ReFramePlateT8.execute(a,b,24,c,d)[0]
+    plate = mod.prepare_reframe_plate(a,b,24,c,d)
     assert cell_noise_mask(plate).shape[-2:]==(6,8)
-print("PASS preview / video / seek / T8 masks")
+print("PASS preview / video / seek / embedded ReFrame masks")
 from comfy.nested_tensor import NestedTensor
 from types import SimpleNamespace
 import base64

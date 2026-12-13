@@ -11,6 +11,10 @@ import folder_paths
 import nodes
 import comfy.samplers
 
+from .h3_runtime.reframe import prepare_reframe_plate
+from .h3_runtime.conditioning import condition
+from .h3_runtime.h3_lora_compat_advanced import load_minimax_h3_lora_model
+
 
 NAME = "Red'sMiniMaxOutpaint"
 
@@ -119,7 +123,7 @@ def canvas(rgb, left, right, top, bottom, feather):
 def call(name, *args):
     cls = nodes.NODE_CLASS_MAPPINGS.get(name)
     if cls is None:
-        raise RuntimeError(f"Missing {name}. Install H3 Audio T8 and ComfyUI-KJNodes.")
+        raise RuntimeError(f"Missing {name}. Check your ComfyUI version and enabled KJNodes optimizations.")
     return cls.execute(*args)
 
 
@@ -174,7 +178,8 @@ class RedsOutpaint:
             "reference_width": ("INT", {"default": 984, "min": 32, "max": 8192, "step": 2}),
             "text_encoder": choice("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
             "video_vae": choice("vae", "minimax_h3_video_vae_fp16.safetensors"),
-            "audio_vae": choice("vae", "minimax_h3_audio_vae_fp32.safetensors"),
+            # Retain the old widget position for saved workflows.
+            "audio_vae": ("STRING", {"default": ""}),
             "low_vram_attention": ("BOOLEAN", {"default": "MiniMaxLowVRAMAttention" in nodes.NODE_CLASS_MAPPINGS}),
             "head_chunks": integer(8,56,1),
             "chunk_feed_forward": ("BOOLEAN", {"default": "MiniMaxChunkFeedForward" in nodes.NODE_CLASS_MAPPINGS}),
@@ -201,20 +206,18 @@ class RedsOutpaint:
         padded, hole, alpha, protect = canvas(
             rgb, p["left"], p["right"], p["top"], p["bottom"],
             (p["feather_px"] * p["feather_strength"] + 50) // 100)
-        plate = call("MiniMaxH3ReFramePlateT8", padded, hole, fps, alpha, protect)[0]
+        plate = prepare_reframe_plate(padded, hole, fps, alpha, protect)
         del padded, hole, alpha, protect
         clip = nodes.CLIPLoader().load_clip(p["text_encoder"], "minimax")[0]
-        vae = nodes.VAELoader().load_vae
-        cond = call("MiniMaxH3ReFrameConditionT8", plate, clip, vae(p["video_vae"])[0],
-                    vae(p["audio_vae"])[0], p["prompt"], p["reference_width"])
-        positive, latent = cond[0], cond[1]
-        del clip, plate, cond
+        video_vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
+        positive, latent = condition(plate, clip, video_vae, p["prompt"], p["reference_width"])
+        del clip, plate, video_vae
         model = nodes.UNETLoader().load_unet(p["model"], "default")[0]
         if p["lora"] != "None":
             model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, p["lora"], p["lora_strength"])[0]
         if p["turbo"]:
-            model = call("MiniMaxH3LoRACompatibilityLoaderT8Advanced", model,
-                         p["turbo_lora"], p["turbo_strength"], "legacy_tensor_only", "legacy")[0]
+            path = folder_paths.get_full_path_or_raise("loras", p["turbo_lora"])
+            model, _ = load_minimax_h3_lora_model(model, path, p["turbo_strength"])
         steps = p["turbo_steps" if p["turbo"] else "normal_steps"]
         sigmas = p.get("custom_sigmas")
         if sigmas is None:
