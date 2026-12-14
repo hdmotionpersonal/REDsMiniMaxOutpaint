@@ -4,7 +4,7 @@ import { api } from "../../scripts/api.js";
 
 const simpleFields = new Set(["left","right","top","bottom","feather_px","prompt","seed","turbo","turbo_steps","normal_steps","outpaint_editor","h3_live"]);
 
-function setupModes(node, root) {
+function setupModes(node, root, setSocketTips) {
     const tabs = [...root.querySelectorAll("[data-mode]")];
     const sockets = [["custom_sampler","SAMPLER"],["custom_sigmas","SIGMAS"]];
     node.properties ??= {};
@@ -34,6 +34,7 @@ function setupModes(node, root) {
                 if (!node.inputs.some(i => i.name===name)) node.addInput(name,type);
             }
         }
+        setSocketTips();
         node.setSize([Math.max(540,node.size[0]), Math.max(simple ? 1290 : 1910,node.computeSize()[1])]);
         node.setDirtyCanvas(true,true);
         if (user) node.graph?.change();
@@ -45,7 +46,7 @@ function setupModes(node, root) {
     queueMicrotask(restore);
 }
 
-function editor(node) {
+function editor(node, data) {
     const root = document.createElement("div");
     root.style.cssText = "display:flex;flex-direction:column;gap:6px;color:#d4e4e5;background:#15191e;padding:8px;box-sizing:border-box;font:12px system-ui;border-radius:8px";
     root.innerHTML = `<div style="display:flex;padding:3px;background:#0b0f14;border-radius:7px;gap:3px">
@@ -67,6 +68,27 @@ function editor(node) {
     status.style.cssText = "flex:1;text-align:center;font-size:11px;min-width:0";
     const widget = name => node.widgets.find(w => w.name === name);
     const get = name => Number(widget(name)?.value || 0);
+    load.title = "Выберите видео с частотой 24 кадра/с. Звук сохранится на отдельном выходе.";
+    snap.title = "Увеличить отступы справа и снизу до ближайшего размера, кратного 32.";
+    reset.title = "Обнулить все четыре отступа. Видео и промпт останутся.";
+    fit.title = "Вписать весь холст в окно и сбросить панорамирование.";
+    canvas.title = "Тяните границы или углы для расширения. Колесо меняет масштаб, перетаскивание внутри кадра сдвигает вид, двойной щелчок вписывает холст.";
+    slider.title = "Прокрутить исходное видео, чтобы проверить границы на других кадрах.";
+    root.querySelector('[data-mode="Simple"]').title = "Основные настройки. Значения из Advanced сохраняются.";
+    root.querySelector('[data-mode="Advanced"]').title = "Показать бюджет токенов, модели, сэмплер, оптимизации и параметры превью.";
+    const specs = {...data.input.required, ...data.input.optional};
+    for (const w of node.widgets) {
+        const tip = specs[w.name]?.[1]?.tooltip;
+        if (tip) w.tooltip = tip;
+        if (tip && w.inputEl) w.inputEl.title = tip;
+        if (w.name === "control_after_generate") w.tooltip = "После запуска оставить seed, увеличить, уменьшить или выбрать случайный.";
+    }
+    const setSocketTips = () => {
+        for (const socket of node.inputs) {
+            const tip = specs[socket.name]?.[1]?.tooltip;
+            if (tip) socket.tooltip = tip;
+        }
+    };
     const sides = ["left","right","top","bottom"];
     let meta, image, serial = 0, drag, box, request;
     let zoom = 1, offsetX = 0, offsetY = 0, pan;
@@ -276,13 +298,26 @@ function editor(node) {
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     mountPreview(node);
+    // Preserve the original h3_live placeholder in serialized workflows.
+    const budget = widget("token_budget");
+    if (budget) {
+        node.widgets.splice(node.widgets.indexOf(budget), 1);
+        node.widgets.push(budget);
+        const opts = data.input.optional.token_budget[1];
+        const configuredBudget = node.onConfigure;
+        node.onConfigure = function(...args) {
+            configuredBudget?.apply(this,args);
+            const value = Number(budget.value);
+            budget.value = value >= opts.min ? Math.min(value, opts.max) : opts.default;
+        };
+    }
     const removed = node.onRemoved;
     node.onRemoved = function(...args) {
         ++serial; controller?.abort(); clearTimeout(request); image?.close();
         resize.disconnect(); removed?.apply(this,args);
     };
     refresh();
-    setupModes(node,root);
+    setupModes(node,root,setSocketTips);
     draw();
 }
 
@@ -291,6 +326,6 @@ app.registerExtension({
     async beforeRegisterNodeDef(type, data) {
         if (data.name !== "Red'sMiniMaxOutpaint") return;
         const created = type.prototype.onNodeCreated;
-        type.prototype.onNodeCreated = function(...args) { created?.apply(this,args); editor(this); };
+        type.prototype.onNodeCreated = function(...args) { created?.apply(this,args); editor(this, data); };
     }
 });

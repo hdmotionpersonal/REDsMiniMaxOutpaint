@@ -11,16 +11,14 @@ from .core import (CANVAS_MULTIPLE, FPS, adapt_canvas, align_frame_count_down,
                    empty_av_latent, resize_image, video_latent_t)
 from .prompt_tags import prepare_prompt
 from .reframe import conditioning_inputs, bind_reframe_latent
+from .budget import DEFAULT_BUDGET, budget_info
 
 
-TOKEN_LIMIT = 85_000
-
-
-def fit_reference(w, h, fixed, per_cell):
+def fit_reference(w, h, fixed, per_cell, budget=DEFAULT_BUDGET):
     # One 32x32 cell per latent time slice and per Qwen frame pair.
-    capacity = (TOKEN_LIMIT - fixed) // per_cell
+    capacity = (budget - fixed) // per_cell
     if capacity < 1:
-        raise ValueError(f"H3 needs at least {fixed + per_cell} tokens even with a 32x32 video reference. Limit: {TOKEN_LIMIT}.")
+        raise ValueError(f"H3 needs at least {fixed + per_cell} tokens even with a 32x32 video reference. Limit: {budget}.")
     cols, rows = w // 32, h // 32
     if cols * rows <= capacity:
         return w, h
@@ -34,7 +32,10 @@ def fit_reference(w, h, fixed, per_cell):
     return 32 * x, 32 * y
 
 
-def condition(plate, clip, video_vae, prompt, reference_width, images=()):
+def condition(plate, clip, video_vae, prompt, reference_width, images=(), budget=DEFAULT_BUDGET):
+    ceiling, backend = budget_info()
+    if not 20_000 <= budget <= ceiling:
+        raise ValueError(f"Token budget {budget} outside 20000–{ceiling}. {backend}")
     _, height, width, _ = plate.shape
     text, _ = prepare_prompt(prompt, {"pictures": len(images), "videos": 1, "audios": 0},
                              source_audio_ordinal=0, prompt_primary_audio_ordinal=0, strict=True)
@@ -73,7 +74,7 @@ def condition(plate, clip, video_vae, prompt, reference_width, images=()):
     raw = len(next(iter(probe.values()))[0]) - pairs - len(images)
     picture_cells = sum(r["latent_h"] * r["latent_w"] // 4 for r in refs)
     fixed = target + raw + 2 * picture_cells
-    w, h = fit_reference(w, h, fixed, video_latent_t(count) + pairs)
+    w, h = fit_reference(w, h, fixed, video_latent_t(count) + pairs, budget)
     del probe
     frames = resize_image(frames[:count], w, h)
     encoded = video_vae.encode(frames)
@@ -85,8 +86,8 @@ def condition(plate, clip, video_vae, prompt, reference_width, images=()):
         clip.encode_from_tokens_scheduled(tokens), {"minimax_refs": refs})
     actual = (target + max(cond.shape[1] for cond, _ in positive)
               + picture_cells + encoded.shape[2] * (h // 32) * (w // 32))
-    logging.info("H3 reference %dx%d, packed tokens %d/%d", w, h, actual, TOKEN_LIMIT)
-    if actual > TOKEN_LIMIT:
-        raise ValueError(f"H3 encoded sequence has {actual} tokens, exceeding limit {TOKEN_LIMIT}.")
+    logging.info("H3 reference %dx%d, packed tokens %d/%d", w, h, actual, budget)
+    if actual > budget:
+        raise ValueError(f"H3 encoded sequence has {actual} tokens, exceeding limit {budget}.")
     del frames, items, tokens, item
     return positive, bind_reframe_latent(plate, native, video_vae)

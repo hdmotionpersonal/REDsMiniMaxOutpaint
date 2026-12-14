@@ -23,11 +23,22 @@ spec.loader.exec_module(mod)
 from reds.h3_runtime.reframe import cell_noise_mask
 node = mod.RedsOutpaint()
 schema = node.INPUT_TYPES()
+for spec in [*schema["required"].values(), *schema["optional"].values()]:
+    assert spec[1]["tooltip"]
+assert schema["optional"]["token_budget"][1]["default"] == 85000
+from reds.h3_runtime.budget import has_int64_offsets
+kernels = [f"def quant_{name}_per_thread_int8_kernel():\n" +
+           "".join(f"    {x} = tl.program_id(0).to(tl.int64)\n" for x in ("off_blk", "off_h", "off_b"))
+           for name in ("query","key")]
+assert has_int64_offsets("".join(kernels))
+assert not has_int64_offsets(kernels[0])
+assert not has_int64_offsets("".join(kernels).replace(".to(tl.int64)", "", 1))
+print("PASS tooltips and SageAttention fix detection")
 print({k:v[1]["default"] for k,v in schema["required"].items() if k in
        ("model","lora","turbo_lora","text_encoder","video_vae","audio_vae")})
 rgb = torch.rand(5,64,96,3)
 for i in range(1,4):
-    assert schema["optional"][f"ref_image_{i}"] == ("IMAGE",)
+    assert schema["optional"][f"ref_image_{i}"][0] == "IMAGE"
 assert {"custom_sampler","custom_sigmas"} <= schema["optional"].keys()
 with tempfile.TemporaryDirectory() as tmp:
     folder_paths.set_input_directory(tmp)
@@ -66,7 +77,7 @@ print("PASS preview / video / seek / embedded ReFrame masks")
 from comfy.nested_tensor import NestedTensor
 from types import SimpleNamespace
 import base64
-settings = {k:v[1]["default"] for k,v in schema["required"].items() if len(v)>1}
+settings = {k:v[1]["default"] for k,v in schema["required"].items() if len(v)>1 and "default" in v[1]}
 settings.update(preview_frames=3, preview_every=2, preview_decoder="Latent RGB")
 video = torch.rand(1,24,5,4,6)
 av = NestedTensor((video,torch.rand(1,32,2,12)))
@@ -74,6 +85,10 @@ from reds import preview_override as preview
 from unittest.mock import patch, Mock
 from reds.h3_runtime import conditioning
 assert conditioning.fit_reference(864,768,76567,60) == (384,352)
+for budget in (80000,85000,90000,99000,120000):
+    w,h = conditioning.fit_reference(864,768,76567,60,budget)
+    assert 76567 + w*h//1024*60 <= budget
+    print("H3",budget,w,h,76567 + w*h//1024*60)
 assert conditioning.fit_reference(640,480,1000,60) == (640,480)
 assert conditioning.fit_reference(320,320,84940,60) == (32,32)
 try:

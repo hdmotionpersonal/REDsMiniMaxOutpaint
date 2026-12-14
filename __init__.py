@@ -15,6 +15,8 @@ import comfy.model_management
 
 from .h3_runtime.reframe import prepare_reframe_plate
 from .h3_runtime.conditioning import condition
+from .h3_runtime.budget import DEFAULT_BUDGET, budget_info
+from .tips import TIPS
 from .h3_runtime.h3_lora_compat_advanced import load_minimax_h3_lora_model
 
 
@@ -176,7 +178,8 @@ class RedsOutpaint:
     @classmethod
     def INPUT_TYPES(cls):
         k = comfy.samplers.KSampler
-        return {"required": {
+        ceiling, backend = budget_info()
+        schema = {"required": {
             "source_file": ("STRING", {"default": ""}),
             "left": integer(0), "right": integer(320),
             "top": integer(0), "bottom": integer(0), "feather_px": integer(32, 512), "feather_strength": integer(100, 100),
@@ -212,8 +215,18 @@ class RedsOutpaint:
             "preview_jpeg_quality": integer(85,100,30),
             "suppress_default_preview": ("BOOLEAN", {"default":True}),
         }, "hidden": {"unique_id":"UNIQUE_ID"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",),
+            "token_budget": ("INT", {"default": DEFAULT_BUDGET, "min": 20_000, "max": ceiling,
+                                     "step": 1000, "display": "slider"}),
             "ref_image_1": ("IMAGE",), "ref_image_2": ("IMAGE",), "ref_image_3": ("IMAGE",),
         }}
+
+        for group in ("required", "optional"):
+            for name, spec in schema[group].items():
+                tip = TIPS[name]
+                if name == "token_budget":
+                    tip += f"\n{backend} · максимум {ceiling:,}".replace(",", " ")
+                schema[group][name] = (spec[0], {**(spec[1] if len(spec) > 1 else {}), "tooltip": tip})
+        return schema
 
     @classmethod
     def IS_CHANGED(cls, source_file, **kwargs):
@@ -232,7 +245,8 @@ class RedsOutpaint:
         video_vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
         images = [p[key] for key in ("ref_image_1", "ref_image_2", "ref_image_3")
                   if p.get(key) is not None]
-        positive, latent = condition(plate, clip, video_vae, p["prompt"], p["reference_width"], images)
+        positive, latent = condition(plate, clip, video_vae, p["prompt"], p["reference_width"], images,
+                                     p.get("token_budget", DEFAULT_BUDGET))
         del clip, plate, video_vae
         model = nodes.UNETLoader().load_unet(p["model"], "default")[0]
         if p["lora"] != "None":
