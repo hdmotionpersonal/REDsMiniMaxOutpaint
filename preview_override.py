@@ -1,5 +1,6 @@
 # Adapted 2026-12-13 from kijai/ComfyUI-KJNodes ab72eda7ffad6280422d71ab7d54d3fb87c0ba18, GPL-3.0. See THIRD_PARTY.md.
 import base64
+from contextlib import nullcontext
 from collections import OrderedDict
 import os
 import subprocess
@@ -214,8 +215,7 @@ def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=Fal
 
 
 
-# Only paths and small settings survive a completed job. OS process exit releases
-# Torch, Pillow, the decoder and all intermediate allocations for each clip.
+# Cache only paths and settings, never a decoder or GPU tensor.
 _cache = OrderedDict()
 _rates = {}
 _cache_lock = threading.Lock()
@@ -223,10 +223,59 @@ _process_lock = threading.Lock()
 _disk_budget = 512 * 1024**2
 
 
+@torch.inference_mode()
+def _cuda_frames(entry, fps, x, device, poster):
+    from safetensors.torch import load_file
+    from .tiny_vae import TinyVAEDecoder
+
+    def first(frame):
+        data, _, _ = _encode_animated_webp([frame], fps, entry["quality"], entry["limit"])
+        if data:
+            poster(data)
+
+    # A private pool releases its own blocks without flushing sampler allocations.
+    private = (hasattr(torch.cuda, "use_mem_pool") and
+               torch.cuda.get_allocator_backend() == "native")
+    with torch.cuda.device(device), (torch.cuda.use_mem_pool(torch.cuda.MemPool()) if private else nullcontext()):
+        decoder = TinyVAEDecoder(load_file(entry["weights"], device="cpu"),
+                                 device=device, dtype=torch.float16)
+        try:
+            # Interpolate on CPU. TinyVAE transfers only one frame at a time.
+            return timed_frames(x, entry["source_frames"], fps, decoder, None,
+                                entry["limit"], on_first=first if poster else None)
+        finally:
+            del decoder
+
+
+def _cuda_preview(entry, fps, previous, poster, device):
+    x = torch.load(entry["path"], map_location="cpu", weights_only=True).float()
+    delta = None
+    if previous and previous.exists():
+        old = torch.load(previous, map_location="cpu", weights_only=True).float()
+        delta = (old.mul_(entry["scale"]).sub_(x).norm() / x.numel()**0.5).item()
+        del old
+    frames = _cuda_frames(entry, fps, x, device, poster)
+    del x
+    encoded, w, h = _encode_animated_webp(frames, fps, entry["quality"], entry["limit"],
+                                           round(entry["source_frames"] * 1000 / 24))
+    if not encoded:
+        raise RuntimeError("Empty CUDA preview")
+    stage = entry["output"].with_suffix(".partial")
+    stage.write_bytes(base64.b64decode(encoded))
+    stage.replace(entry["output"])
+    return dict(w=w, h=h, delta=delta, cuda_initialized=True)
+
+
 def _decode_file(entry, fps, previous=None, poster=None):
     with _process_lock:
         if not entry["path"].exists():
             return None
+        device = comfy.model_management.get_torch_device()
+        if entry["weights"] and device.type == "cuda" and torch.version.cuda:
+            try:
+                return _cuda_preview(entry, fps, previous, poster, device)
+            except Exception:
+                logging.exception("CUDA preview failed, retrying on CPU")
         args = {**entry, "fps": fps, "previous": previous, "poster": bool(poster)}
         script = Path(__file__).with_name("preview_cpu.py")
         env = dict(os.environ, CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1",
@@ -332,7 +381,7 @@ class _PreviewOverrideWrapper:
                      source_frames=self.settings["source_frames"],
                      image=base64.b64encode(entry["output"].read_bytes()).decode("ascii"),**info)
             except Exception:
-                logging.exception("CPU preview failed")
+                logging.exception("H3 preview failed")
             finally:
                 if step==1:
                     prev.unlink(missing_ok=True)
