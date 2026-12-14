@@ -10,6 +10,8 @@ from comfy_api.latest import InputImpl
 import folder_paths
 import nodes
 import comfy.samplers
+import comfy.utils
+import comfy.model_management
 
 from .h3_runtime.reframe import prepare_reframe_plate
 from .h3_runtime.conditioning import condition
@@ -246,7 +248,16 @@ class RedsOutpaint:
             model = attach_preview(model, unique_id, p, len(rgb))
         guider = call("BasicGuider", model, positive)[0]
         noise = call("RandomNoise", p["seed"])[0]
-        sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
+        if p["live_preview"]:
+            bar = comfy.utils.ProgressBar(len(sigmas)-1)
+            def progress(step, x0, x, total):
+                bar.update_absolute(step+1,total)
+            samples = guider.sample(noise.generate_noise(latent), latent["samples"], sampler, sigmas,
+                                    denoise_mask=latent.get("noise_mask"), callback=progress,
+                                    disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=noise.seed)
+            sampled = dict(latent, samples=samples.to(comfy.model_management.intermediate_device()))
+        else:
+            sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
         return outputs(sampled, audio, fps)
 
 

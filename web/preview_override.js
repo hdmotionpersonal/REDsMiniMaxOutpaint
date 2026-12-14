@@ -346,7 +346,7 @@ export function mountPreview(node) {
             // WebP path: ImageDecoder → VideoFrame[] → canvas, driven by a global timer.
             const videoCanvas = el("canvas", "reds-pov-img", imageArea);
             videoCanvas.style.opacity = "0";
-            const videoCtx = videoCanvas.getContext("2d");
+            const videoCtx = videoCanvas.getContext("2d", {willReadFrequently:true});
             // MP4 path: double-buffered <video> for same no-flash reason as imgA/B.
             function mkVideo() {
                 const v = el("video", "reds-pov-img", imageArea);
@@ -573,7 +573,7 @@ export function mountPreview(node) {
             let cachedDbCurve = null;
             let totalSteps = 0;
             const stepBlobUrls = [];
-            const stepVideoFrames = [];  // WebP path: per-step VideoFrame[]
+            const stepVideoFrames = [];  // WebP path: only the active step owns a decoder
             const stepMp4Urls = [];      // MP4 path: per-step blob URL
             let liveBlobUrl = null;
             let liveMp4Url = null;
@@ -611,30 +611,47 @@ export function mountPreview(node) {
                 }).catch(() => {});
             }
             // Baked WebP durations are dropped; rate comes live from preview_fps.
-            async function decodeAnimatedBlob(blob) {
-                if (typeof ImageDecoder === "undefined") return null;
+            let activeUrl, pending;
+            function closeStepVideo(idx) {
+                stepVideoFrames[idx]?.decoder.close();
+                stepVideoFrames[idx] = null;
+            }
+            function releaseDecoder() {
+                pending?.abort();
+                pending = activeUrl = null;
+                for (let i=0; i<stepVideoFrames.length; i++) closeStepVideo(i);
+            }
+            async function activateStep(idx) {
+                const url = stepBlobUrls[idx];
+                if (url === activeUrl) return;
+                releaseDecoder();
+                if (!url) return;
+                activeUrl = url;
+                const controller = pending = new AbortController();
+                let decoder;
                 try {
-                    const decoder = new ImageDecoder({ data: blob.stream(), type: blob.type });
+                    if (typeof ImageDecoder === "undefined") throw Error();
+                    const response = await fetch(url, {signal:controller.signal, cache:"no-store"});
+                    if (!response.ok) throw Error();
+                    decoder = new ImageDecoder({data:response.body, type:"image/webp"});
                     await decoder.completed;
-                    const track = decoder.tracks.selectedTrack;
-                    if (!track || track.frameCount <= 1) { decoder.close?.(); return null; }
-                    const frames = [];
-                    for (let i = 0; i < track.frameCount; i++) {
-                        const r = await decoder.decode({ frameIndex: i });
-                        frames.push(r.image);
-                    }
-                    decoder.close?.();
-                    return { frames };
+                    if (controller.signal.aborted) return;
+                    const length = decoder.tracks.selectedTrack?.frameCount;
+                    if (!length) throw Error();
+                    stepVideoFrames[idx] = {decoder, length, drawn:-1, busy:false};
+                    decoder = null;
+                    hideMp4();
+                    startVideoLoop();
                 } catch {
-                    return null;
+                    if (!controller.signal.aborted) {
+                        stopVideoLoop();
+                        visibleImg.src = url;
+                    }
+                } finally {
+                    decoder?.close();
                 }
             }
-            function closeStepVideo(stepIdx) {
-                const v = stepVideoFrames[stepIdx];
-                if (!v) return;
-                for (const f of v.frames) { try { f.close(); } catch {} }
-                stepVideoFrames[stepIdx] = null;
-            }
+
             function activeStepIdx() {
                 if (lockedStep != null) return lockedStep;
                 if (hoverStep != null) return hoverStep;
@@ -691,7 +708,7 @@ export function mountPreview(node) {
             function clipDurationMs() {
                 if (mp4Active()) return visibleVideo.duration * 1000;
                 const v = stepVideoFrames[activeStepIdx()];
-                if (v && v.frames.length > 1) return durationMs || v.frames.length * (1000 / currentFps());
+                if (v && v.length > 1) return durationMs || v.length * (1000 / currentFps());
                 return 0;
             }
             function getProgress() {
@@ -777,17 +794,30 @@ export function mountPreview(node) {
                 const v = stepVideoFrames[idx];
                 if (!v) return false;
                 if (playbackStartMs == null) playbackStartMs = performance.now();
-                const totalMs = durationMs || v.frames.length * 1000 / currentFps();
-                const frameDurMs = totalMs / v.frames.length;
+                const totalMs = durationMs || v.length * 1000 / currentFps();
+                const frameDurMs = totalMs / v.length;
                 const elapsed = elapsedMs() % totalMs;
-                const fIdx = Math.min(v.frames.length - 1, Math.floor(elapsed / frameDurMs));
-                const frame = v.frames[fIdx];
-                if (videoCanvas.width !== frame.displayWidth || videoCanvas.height !== frame.displayHeight) {
-                    videoCanvas.width = frame.displayWidth;
-                    videoCanvas.height = frame.displayHeight;
+                const fIdx = Math.min(v.length - 1, Math.floor(elapsed / frameDurMs));
+                if (!v.busy && v.drawn !== fIdx) {
+                    v.busy = true;
+                    v.decoder.decode({frameIndex:fIdx}).then(({image:frame}) => {
+                        try {
+                            if (stepVideoFrames[idx] !== v || activeStepIdx() !== idx) return;
+                            if (videoCanvas.width !== frame.displayWidth || videoCanvas.height !== frame.displayHeight) {
+                                videoCanvas.width = frame.displayWidth;
+                                videoCanvas.height = frame.displayHeight;
+                            }
+                            videoCtx.drawImage(frame, 0, 0);
+                            v.drawn = fIdx;
+                        } finally { frame.close(); }
+                    }).catch(() => {
+                        if (stepVideoFrames[idx] !== v) return;
+                        closeStepVideo(idx);
+                        stopVideoLoop();
+                        visibleImg.src = stepBlobUrls[idx];
+                    }).finally(() => { v.busy = false; });
                 }
-                videoCtx.drawImage(frame, 0, 0);
-                return true;
+                return v.drawn >= 0;
             }
             function startVideoLoop() {
                 if (videoRafId != null) return;
@@ -892,35 +922,31 @@ export function mountPreview(node) {
                 stepBlobUrls[stepIdx] = url;
                 if (stepIdx >= lastCurrentStep || stepIdx===0) liveBlobUrl = url;
                 if (blob.type === "image/webp") {
-                    decodeAnimatedBlob(blob).then(v => {
-                        if (stepBlobUrls[stepIdx] !== url) {
-                            v?.frames.forEach(frame=>frame.close());
-                            return;
-                        }
-                        if (!v) {
-                            // Single-frame webp — show via the img path.
-                            if (hoverStep == null && lockedStep == null && liveBlobUrl === url) {
-                                showLiveFrame(url);
-                            }
-                            return;
-                        }
-                        closeStepVideo(stepIdx);
-                        stepVideoFrames[stepIdx] = v;
-                        startVideoLoop();
+                    queueMicrotask(() => {
+                        const idx = activeStepIdx();
+                        activateStep(idx);
+                        // Older steps can be fetched again from the saved WebPs.
+                        if (!runId || !api.apiURL) return;
+                        stepBlobUrls.forEach((old,i) => {
+                            if (!i || i === idx || !old?.startsWith("blob:")) return;
+                            const query = new URLSearchParams({type:"output",
+                                subfolder:"reds_outpaint/previews/"+runId,
+                                filename:"step_"+String(i).padStart(4,"0")+".webp",
+                                fps:stepFps[i]});
+                            stepBlobUrls[i] = api.apiURL("/view?"+query);
+                            if (liveBlobUrl === old) liveBlobUrl = stepBlobUrls[i];
+                            URL.revokeObjectURL(old);
+                        });
                     });
-                } else {
-                    if (hoverStep == null && lockedStep == null) {
-                        showLiveFrame(url);
-                    }
-                }
+                } else if (hoverStep == null && lockedStep == null) showLiveFrame(url);
             }
             function resetFrames() {
+                releaseDecoder();
                 for (const u of stepBlobUrls) {
                     if (u) try { URL.revokeObjectURL(u); } catch {}
                 }
                 stepBlobUrls.length = 0;
                 liveBlobUrl = null;
-                for (let i = 0; i < stepVideoFrames.length; i++) closeStepVideo(i);
                 stepVideoFrames.length = 0;
                 stopVideoLoop();
                 for (const u of stepMp4Urls) {
@@ -971,9 +997,8 @@ export function mountPreview(node) {
                 if (stepMp4Urls[targetIdx]) {
                     stopVideoLoop();
                     showMp4(stepMp4Urls[targetIdx]);
-                } else if (stepVideoFrames[targetIdx]) {
-                    hideMp4();
-                    startVideoLoop();
+                } else if (stepBlobUrls[targetIdx] && targetIdx > 0) {
+                    activateStep(targetIdx);
                 } else if (displayStep != null && stepBlobUrls[displayStep]) {
                     stopVideoLoop();
                     hideMp4();
