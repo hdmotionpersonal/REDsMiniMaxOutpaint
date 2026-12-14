@@ -224,7 +224,7 @@ class RedsOutpaint:
             for name, spec in schema[group].items():
                 tip = TIPS[name]
                 if name == "token_budget":
-                    tip += f"\n{backend} · максимум {ceiling:,}".replace(",", " ")
+                    tip += f"\n{backend} · maximum {ceiling:,}".replace(",", " ")
                 schema[group][name] = (spec[0], {**(spec[1] if len(spec) > 1 else {}), "tooltip": tip})
         return schema
 

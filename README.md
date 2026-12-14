@@ -1,116 +1,125 @@
 # Red'sMiniMaxOutpaint
 
-Редактор расширения холста для MiniMax H3 Ref2VA в ComfyUI. Загружает ролик кнопкой `Load Video`, готовит маски и возвращает видеолатент, исходный звук и частоту кадров.
+Expand a video canvas in ComfyUI with MiniMax H3 Ref2VA. Load a 24 fps clip, draw the new boundaries and describe what should appear in the extra space. The node builds the masks and returns a video latent, the source audio and the source frame rate.
 
-## Установка
+## Installation
 
-Нужны OpenCV (Python-модуль `cv2`) и ComfyUI с поддержкой MiniMax H3. Код ReFrame и загрузчика Turbo LoRA [встроен в проект](THIRD_PARTY.md). Устанавливать ComfyUI MiniMax H3 Audio T8 отдельно не требуется. Для двух оптимизаций памяти дополнительно нужен [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) с MiniMax Low VRAM Attention и Chunk Feed Forward. Установите зависимости этих пакетов в окружение ComfyUI.
+Use a ComfyUI build with MiniMax H3 support and OpenCV (`cv2`) in the ComfyUI Python environment. The [bundled runtime](THIRD_PARTY.md) includes ReFrame and the Turbo LoRA loader. You can use the node without installing ComfyUI MiniMax H3 Audio T8. The two optional memory optimizations require [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) with MiniMax Low VRAM Attention and Chunk Feed Forward.
 
-Из папки ComfyUI выполните
+Run this command from the ComfyUI directory.
 
 ```sh
 git clone https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
 ```
 
-Перезапустите ComfyUI и обновите страницу. В поиске введите `Red'sMiniMaxOutpaint`. Модели в репозиторий не входят.
+Restart ComfyUI, refresh the browser and search for `Red'sMiniMaxOutpaint`. Download model weights separately.
 
-## Режимы интерфейса
+## Models and sampling
 
-**Simple** открывается по умолчанию. В нём доступны Load Video, редактор холста, отступы `left`, `right`, `top`, `bottom` и ширина растушёвки `feather_px` в пикселях, промпт, seed, Turbo, turbo_steps, normal_steps и плеер H3 LIVE. При подключённом внешнем сэмплере или SIGMAS входы остаются видимыми, чтобы сохранить связи.
-
-**Advanced** показывает все настройки, включая силу растушёвки `feather_strength` в процентах, модели, LoRA, сэмплер, шедулер, оптимизации памяти и параметры превью. При возврате в Simple значения продолжают действовать. Выбранный режим сохраняется в workflow.
-
-## Референсные изображения
-
-В Simple и Advanced доступны три необязательных входа `IMAGE` — `ref_image_1`, `ref_image_2`, `ref_image_3`. Подключите к ним до трёх нод Load Image. Из каждого батча берётся первая картинка. Без картинок сохраняется обычный режим аутпейнта видео.
-
-В промпте используйте `<Picture 1>`, `<Picture 2>`, `<Picture 3>` по порядку подключённых входов. Пропуски не учитываются. Если подключён только `ref_image_3`, он обозначается `<Picture 1>`. Видео всегда остаётся `<Video 1>`.
-
-Пример для двух картинок — `Extend <Video 1> into the missing areas. Use <Picture 1> for the architecture and <Picture 2> for the lighting.`
-
-Картинки передаются в Qwen и H3. Размер подбирается по площади итогового холста с округлением сторон до сетки H3. Дополнительные референсы могут увеличить расход видеопамяти и время сэмплинга.
-
-## Лимит токенов H3
-
-В Advanced ползунок `token_budget` задаёт лимит всей последовательности от 20 000 с шагом 1 000. По умолчанию выбрано 85 000. В Simple сохраняется последнее выбранное значение. Размер видеореференса подбирается при запуске. Наведите курсор на ползунок, чтобы увидеть статус SageAttention и доступный максимум.
-
-| Режим ComfyUI | Верхняя граница ползунка |
-|---|---:|
-| SageAttention без подтверждённого исправления | 99 000 |
-| SageAttention с подтверждёнными 64-битными индексами Q/K | 199 000 |
-| SageAttention отключён | 300 000 |
-
-Нода проверяет код обоих ядер Triton из [исправления #387](https://github.com/thu-ml/SageAttention/pull/387). После обновления пакета перезапустите ComfyUI. В ветке CUDA для V есть [отдельный риск переполнения](https://github.com/kijai/ComfyUI-KJNodes/pull/748). Верхняя граница не гарантирует, что расчёт поместится в VRAM. При переносе workflow в среду с меньшим максимумом интерфейс ограничивает значение доступным максимумом.
-
-Нода учитывает выходное видео и аудио, промпт, изображения и видеореференс, включая визуальные токены Qwen. Если расчёт выше лимита, автоматически уменьшается только пространственное разрешение копии видео для кондиционирования. Значение `reference_width` остаётся верхней границей. Размер основного латента, количество кадров, растушёвка и картинка-референс не меняются. Модель может хуже различать мелкие детали в уменьшенной копии.
-
-В консоли строка `H3 reference` показывает выбранный размер и количество токенов после кодирования. Если даже минимальный видеореференс не помещается или после кодирования число токенов превышает лимит, нода останавливается до сэмплинга.
-
-## Работа с редактором
-
-1. Нажмите **Load Video** и выберите MP4, MOV, MKV, WebM, AVI или M4V. Файл загружается через ComfyUI в `input/reds_outpaint`. Путь сохраняется в `source_file`. Доступность кодеков зависит от OpenCV и PyAV.
-2. Первый кадр появится автоматически. Ползунок под ним листает кадры без запуска графа. Справа отображаются номер кадра, длина и FPS. Для старых графов с входами VIDEO и IMAGE добавьте ноду заново.
-3. Тяните границы и углы бирюзовой рамки или введите `left`, `right`, `top`, `bottom` в пикселях. Исходник остаётся в своём разрешении. Reset обнуляет поля. Snap 32 добавляет недостающие пиксели справа и снизу. Оранжевая рамка означает неподходящий размер или отсутствие расширения.
-4. Задайте ширину полосы внутри исходника в `feather_px` и силу в `feather_strength` (0–100%). Например, 64 px при 50% дают заход на 32 px. Полоса появляется только со стороны добавленного пространства. Ноль отключает заход.
-5. Проверьте модели и промпт, нажмите Run. Подключите выходы по таблице ниже. Миниатюры формируются по запросу. В расчёт идут исходные кадры.
-
-## Выходы
-
-| Выход | Тип | Подключение |
-| --- | --- | --- |
-| video_latent | LATENT | VAE Decode или VAE Decode (Tiled) с видео-VAE H3 |
-| audio | AUDIO | Вход audio в Video Combine. Возвращается исходная дорожка. Для ролика без звука создаётся стереотишина 48 кГц длиной с исходный клип |
-| fps | FLOAT | Вход frame_rate в Video Combine. Берётся из исходного файла |
-
-В старом графе удалите внешний Separate AV Latent и подключите декодер напрямую. При необходимости добавьте ноду заново, чтобы обновился список выходов.
-
-## Масштаб и видеопревью
-
-Колесо мыши над редактором меняет масштаб от 20 до 1600% относительно вписанного холста. Точка под курсором остаётся на месте. Перетаскивайте картинку за середину или средней кнопкой мыши. Двойной щелчок или кнопка с процентами вписывает холст в окно. Эти операции не меняют отступы.
-
-Плеер **H3 LIVE** получает предсказание x0 через OUTER_SAMPLE на каждом шаге штатного SamplerCustomAdvanced. В ноду включены декодер TAEH3 и панель [Model Preview Override из KJNodes](THIRD_PARTY.md). Отдельная установка KJNodes для превью не требуется.
-
-Плеер переключается на новый шаг автоматически с сохранением позиции воспроизведения. Щелчок по видео ставит его на паузу. Графики показывают сигму, изменение x0 и время шага. Наведите курсор на график для просмотра истории. Щелчок фиксирует выбранный шаг, повторный щелчок снимает фиксацию. Для управления скоростью WebP нужен браузер с ImageDecoder.
-
-| Настройка | Назначение |
-| --- | --- |
-| live_preview | Включить H3 LIVE. При отключении используется штатный SamplerCustomAdvanced |
-| preview_decoder | TAEH3 по умолчанию. Можно выбрать Latent RGB для быстрой оценки. Для TAEH3 нужен плоский 2D-декодер в models/vae_approx/taeh3.safetensors. При ошибке загрузки используется Latent RGB |
-| preview_fps | Ползунок FPS в H3 LIVE задаёт частоту извлечения от 1 до 60 кадров/с. Длительность соответствует исходному ролику |
-| preview_max_resolution | Ограничение длинной стороны в пикселях. 0 снимает ограничение. Latent RGB сохраняет низкое разрешение латента |
-| preview_jpeg_quality | Качество WebP. Имя параметра сохранено для совместимости |
-
-На CUDA H3 LIVE сначала показывает быстрый проход TAEH3. Число кадров ограничено скрытым параметром `preview_frames` (по умолчанию 12), числом временных позиций латента и целевым числом кадров. Плеер сохраняет длительность видео. Для 80 исходных кадров при 24 FPS и цели 18 FPS первый проход показывает 12 кадров за 3,33 секунды. Второй проход добавляет 48 кадров и заменяет анимацию без перемотки. Если приходит следующий шаг или меняется FPS, нода прекращает доработку после текущей группы до восьми кадров. В истории такого шага остаётся быстрый вариант. На CPU и при ручной смене FPS нода сразу формирует полную версию.
-
-Каждый шаг обновляет плеер и сохраняет превью в `output/reds_outpaint/previews/<run_id>/step_0001.webp` с номером шага в имени. При нескольких различных кадрах WebP воспроизводится циклически. В полной версии число кадров равно длительности исходника в секундах, умноженной на FPS превью, с округлением до ближайшего целого. Добавленные H3 кадры в длительность не входят. За 5 секунд при 12 fps плеер показывает 60 кадров, при 16 fps — 80. Для промежуточных временных позиций используется линейная интерполяция латента перед декодированием 2D TAEH3.
-
-После изменения FPS сервер заново формирует WebP выбранного шага из сохранённого x0 и применяет новую частоту к следующим шагам. История пересчитывается при просмотре. TAEH3 декодирует по одному кадру на CUDA. После каждого шага и смены FPS нода освобождает декодер до записи WebP. Со стандартным аллокатором PyTorch (native) для превью используется отдельный пул видеопамяти. При недоступности CUDA или ошибке GPU нода повторяет декодирование в отдельном CPU-процессе. В браузерах с ImageDecoder плеер закрывает каждый кадр после отрисовки. Кэш обработанных латентов в temp/reds_h3_latents на диске ограничен 512 МиБ с сохранением последнего шага. Ожидающие обработки шаги могут временно занимать дополнительное место. После вытеснения шага или перезапуска сервера повторное извлечение для него недоступно.
-
-## Оптимизации памяти
-
-Обе настройки включены по умолчанию при наличии соответствующих нод KJNodes. Их можно переключать независимо. Без этих нод оставьте оба переключателя выключенными.
-
-- **low_vram_attention** включает MiniMax H3 Low VRAM Attention. Параметр **head_chunks** задаёт число групп голов внимания от 1 до 56.
-- **chunk_feed_forward** включает MiniMax H3 Chunk FeedForward. **ffn_chunks** задаёт число частей от 1 до 64. **seq_threshold** задаёт порог длины последовательности в токенах от 256 до 262144.
-
-## Модели и настройки
-
-| Папка models | Предпочтительный файл |
-| --- | --- |
+| Folder under models | Preferred file |
+|---|---|
 | diffusion_models | minimax_h3_ref2va_pruned_int8_convrot.safetensors |
 | loras | ReFrameVideo-H3-LoRA-v1.safetensors |
 | loras | minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors |
 | text_encoders | qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors |
 | vae | minimax_h3_video_vae_fp16.safetensors |
+| vae_approx | taeh3.safetensors (optional preview decoder) |
 
-При отсутствии точного совпадения проверьте выбор вручную. Базовая LoRA действует в обоих режимах. Turbo добавляет вторую LoRA через встроенный загрузчик. Шаги по умолчанию — 12 с Turbo, 30 без него. По умолчанию используются BasicGuider, euler_ancestral, simple, denoise 1, seed 2, reference_width 984, attention 8, FFN 8 / 4096. Внешний `custom_sampler` заменяет выбор сэмплера, `custom_sigmas` заменяет scheduler, steps и denoise.
+Check the selected files manually if the names differ. The base LoRA applies in both sampling modes. Turbo loads an additional LoRA. The defaults are 12 steps with Turbo and 30 without, BasicGuider, euler_ancestral, simple, denoise 1, seed 2 and reference_width 984.
 
-## Ограничения
+Connect `custom_sampler` to override the sampler selection. Connect `custom_sigmas` to override the scheduler, step counts and denoise strength.
 
-- Нужны 24 fps и итоговый холст, кратный 32 px по каждой оси. Автоматического ретайма нет. Нода повторяет последний кадр до сетки 17n + 5, минимум 5. Для синхронизации со звуком обрежьте добавленные в конце кадры после декодирования. Для коротких клипов качество не проверено.
-- Золотистая полоса показывает заданный градиент. Нода переводит ненулевую альфу в маску ячеек 32 × 32. Близкие значения могут дать одинаковые ячейки. Для точного плавного смешивания и восстановления оригинальных пикселей нужен композит после декодирования.
-- Видеобатч и расширенный холст занимают оперативную память. Для проверки начните с короткого фрагмента.
+## Editor
 
-## Проверка
+**Simple** opens by default. It includes the video loader, canvas editor, pixel margins, feather width, prompt, seed, Turbo switch, both step counts and H3 LIVE. Connected sampler and SIGMAS sockets stay visible.
 
-Запустите Python из окружения ComfyUI командой `python tests/check.py /path/to/ComfyUI`. Тест проверяет миниатюры, геометрию масок и их обработку встроенным ReFrame на CPU. Веса моделей и диффузия для него не нужны.
+**Advanced** adds the token budget, feather strength, model and LoRA choices, sampling controls, memory optimizations and preview settings. Switching back to Simple keeps these values active. The workflow saves the selected mode. Hover over a control for help.
+
+1. Click **Load Video** and choose an MP4, MOV, MKV, WebM, AVI or M4V clip. ComfyUI uploads it to `input/reds_outpaint` and stores the path in `source_file`. Codec support depends on OpenCV and PyAV.
+2. The first frame appears automatically. Scrub through the source without running the graph. The counter shows the frame number, total frames and fps. The editor requests thumbnails on demand. Sampling uses the original frames.
+3. Drag the turquoise edges or corners, or enter `left`, `right`, `top` and `bottom` in pixels. **Reset** clears all margins. **Snap 32** extends the right and bottom margins to align both dimensions. An orange outline means the dimensions need adjustment or the canvas has no extension.
+4. Set `feather_px` and `feather_strength` (0–100%). A width of 64 px at 50% extends 32 px into the source along expanded edges. Zero turns off the transition.
+5. Connect the outputs, check the models and prompt, then click **Run**.
+
+Scroll over the canvas to zoom from 20% to 1600% around the pointer. Drag inside the frame or use the middle mouse button to pan. Double-click or press the percentage button to fit the canvas. Zoom and pan leave the margins unchanged.
+
+## Reference images
+
+Connect up to three Load Image nodes to `ref_image_1`, `ref_image_2` and `ref_image_3` in either mode. Each socket accepts the first image in a batch. All three are optional.
+
+The clip is always `<Video 1>`. Number pictures in socket order, skipping empty inputs. If only `ref_image_3` is connected, use `<Picture 1>`.
+
+Example with two references
+
+> Extend <Video 1> into the missing areas. Use <Picture 1> for the architecture and <Picture 2> for the lighting.
+
+Qwen and H3 both receive the pictures. The node fits each picture to the output pixel area and rounds dimensions to the H3 grid. Extra references can increase VRAM use and sampling time.
+
+## H3 token budget
+
+In Advanced, `token_budget` starts at 20,000 and increases in increments of 1,000. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
+
+| ComfyUI backend | Slider maximum |
+|---|---:|
+| SageAttention with unverified fix | 99,000 |
+| SageAttention with verified 64-bit Q/K offsets | 199,000 |
+| SageAttention disabled | 300,000 |
+
+The node checks both Triton kernels for the changes in [SageAttention #387](https://github.com/thu-ml/SageAttention/pull/387). Restart ComfyUI after upgrading the package. The CUDA V path has a [separate overflow risk](https://github.com/kijai/ComfyUI-KJNodes/pull/748). These limits do not guarantee enough VRAM. When loading a workflow on a system with a lower maximum, the editor caps the saved value.
+
+At run time, the node reserves tokens for the output video and audio, prompt, media labels and reference pictures. Each 32 × 32 cell of the video reference costs one token per latent time slice and one per Qwen frame pair. If the remaining budget is too small, the node scales both reference dimensions by the square root of the available area fraction, then rounds to the H3 grid and reduces the dimensions further if needed.
+
+Only the conditioning video shrinks. The source canvas, output dimensions, duration, feather settings and reference images stay unchanged. A smaller reference may lose fine details. Raising the budget cannot enlarge the reference beyond the initial size selected using `reference_width` and H3 canvas rules.
+
+The console logs the chosen dimensions and packed token count under `H3 reference`. The node stops before sampling if even a 32 × 32 reference cannot fit or the encoded sequence exceeds the budget.
+
+## Outputs
+
+| Output | Type | Connection |
+|---|---|---|
+| video_latent | LATENT | VAE Decode or VAE Decode (Tiled) with the H3 video VAE |
+| audio | AUDIO | Video Combine audio input. Clips without a soundtrack get 48 kHz stereo silence matching the source duration. |
+| fps | FLOAT | Video Combine frame_rate input. Uses the source frame rate. |
+
+For older graphs, remove Separate AV Latent and connect the decoder directly. Re-add the node if the graph still shows legacy VIDEO or IMAGE source sockets or outdated outputs.
+
+## H3 LIVE
+
+The [bundled KJNodes preview code](THIRD_PARTY.md) receives the predicted x0 at each sampling step through OUTER_SAMPLE. The player works without a separate KJNodes installation.
+
+Click the video to pause or resume. Drag the timeline to seek. The charts show sigma, change in x0 and step time. Hover over a step to inspect it. Click to lock it and click again to unlock. The player keeps its position when a new step arrives. Use a browser with ImageDecoder for frame-level WebP playback controls.
+
+| Setting | Effect |
+|---|---|
+| live_preview | Enables H3 LIVE. Turning it off uses the standard SamplerCustomAdvanced path. |
+| preview_decoder | TAEH3 uses the flat 2D decoder in models/vae_approx/taeh3.safetensors. Latent RGB provides a fallback without weights. |
+| preview_fps | Sets the preview rate from 1 to 60 fps while preserving source duration. |
+| preview_max_resolution | Limits the longer preview edge in pixels. Set to 0 for native size. |
+| preview_jpeg_quality | Controls WebP quality. The original parameter name preserves workflow compatibility. |
+
+On CUDA, TAEH3 first shows a draft limited by `preview_frames` (12 by default), the latent time slices and the requested frame count. For 80 source frames at 24 fps and an 18 fps preview, 12 frames play over 3.33 seconds. The second pass adds 48 frames without restarting playback. If a newer step arrives or the rate changes, refinement stops after the current group of up to eight frames. The draft remains available in history.
+
+Each step saves a looping WebP under `output/reds_outpaint/previews/<run_id>/step_0001.webp`, with the step number in the filename. The full preview frame count is the source duration times preview fps, rounded to the nearest integer. Padding frames are excluded. A five-second clip gives 60 frames at 12 fps or 80 at 16 fps. The node interpolates latent samples before decoding intermediate frames.
+
+Changing fps rebuilds the selected step from its saved x0 and applies the rate to subsequent steps. Earlier steps rebuild on demand. Manual rate changes and CPU decoding produce the full preview directly.
+
+TAEH3 decodes one frame at a time on CUDA and releases the decoder before WebP encoding. The native PyTorch allocator uses a private preview pool. If CUDA is unavailable or fails, a separate CPU process handles decoding. Browsers with ImageDecoder close each frame after drawing it.
+
+The disk cache in `temp/reds_h3_latents` keeps up to 512 MiB of processed snapshots and always retains the latest step. Pending work can temporarily use extra space. Eviction or a server restart prevents rebuilding affected steps.
+
+## Memory options
+
+Both options default to enabled when the corresponding KJNodes are installed. They work independently. Leave them off if those nodes are unavailable.
+
+- `low_vram_attention` groups the 56 attention heads. Set `head_chunks` from 1 to 56, default 8.
+- `chunk_feed_forward` splits feed-forward work into 1–64 chunks using `ffn_chunks`, default 8. The split applies above `seq_threshold`, default 4,096 tokens, range 256–262,144.
+
+## Limitations
+
+- Input must be 24 fps. The node does not retime the source. Both canvas dimensions must be multiples of 32. H3 repeats the final frame to reach 17n + 5 frames, with a minimum of five. Trim padding after decoding to keep the original audio in sync. Quality on short clips is unverified.
+- The gold band shows the requested gradient. H3 maps nonzero alpha to 32 × 32 cells, so nearby feather settings can produce identical masks. Composite after decoding for an exact blend or pixel-perfect source restoration.
+- The source batch and expanded canvas consume system RAM. Start with a short clip.
+
+## Tests
+
+Run `python tests/check.py /path/to/ComfyUI` with the ComfyUI Python interpreter. The CPU checks cover thumbnails, mask geometry, ReFrame, reference images, token budgeting and preview logic. The optional TAEH3 check uses local decoder weights when available. No diffusion run is required.

@@ -366,13 +366,13 @@ export function mountPreview(node) {
             placeholder.textContent = "waiting for sample…";
             // Playback scrub bar — hidden until animated content is loaded.
             const scrubBar = el("div", "reds-pov-scrub", imageArea);
-            imageArea.title = "Щёлкните, чтобы остановить или продолжить показ превью.";
-            scrubBar.title = "Перетащите для перехода к нужному моменту в превью.";
+            imageArea.title = "Click to pause or resume the preview.";
+            scrubBar.title = "Drag to seek within the current preview.";
             const scrubFill = el("div", "reds-pov-scrub-fill", scrubBar);
             scrubBar.style.display = "none";
 
             const grip = el("div", "reds-pov-panel-grip", root);
-            grip.title = "Потяните, чтобы изменить размер превью.";
+            grip.title = "Drag to resize the preview panel.";
 
             const panel = el("div", "reds-pov-panel", root);
             const header = el("div", "reds-pov-panel-header", panel);
@@ -384,7 +384,7 @@ export function mountPreview(node) {
             let audioMuted = true;
             const audioBtn = el("button", "reds-pov-audio-btn", headerLeft);
             audioBtn.textContent = "🔇";
-            audioBtn.title = "Включить или выключить звук превью.";
+            audioBtn.title = "Mute or unmute preview audio.";
             audioBtn.style.display = "none";
             const headerSummary = el("span", "reds-pov-panel-summary", header);
             headerSummary.textContent = "idle";
@@ -520,8 +520,8 @@ export function mountPreview(node) {
                 audioBtn.style.display = "none";
             }
             sdRow.canvas.style.cursor = "crosshair";
-            sdRow.canvas.title = "Наведите на шаг для просмотра. Щелчок закрепляет шаг, повторный снимает фиксацию. Стрелки переключают шаги.";
-            timeRow.canvas.title = timeRow.lbl.title = timeRow.valEl.title = "Щёлкните для переключения между секундами и миллисекундами.";
+            sdRow.canvas.title = "Hover to preview a step. Click to lock or unlock it. Use the arrow keys to move between steps.";
+            timeRow.canvas.title = timeRow.lbl.title = timeRow.valEl.title = "Click to switch between milliseconds and seconds.";
 
             // Click step-time cell to toggle ms ↔ s. Initial unit auto-picked from first value.
             let timeUnitSeconds = false;
@@ -1082,7 +1082,7 @@ export function mountPreview(node) {
             addWheelPassthrough(root);
 
             const speed = document.createElement("input");
-            speed.title = "Кадры в секунду для H3 LIVE. Пересобирает превью с сохранением длительности. Выходное видео остаётся 24 кадра/с.";
+            speed.title = "Set H3 LIVE fps. The preview keeps its duration and the output stays at 24 fps.";
             speed.type = "range"; speed.min = "1"; speed.max = "60";
             speed.style.cssText = "width:90px;accent-color:#65e5d1";
             const rateText = document.createElement("span");

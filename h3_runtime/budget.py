@@ -27,7 +27,7 @@ def has_int64_offsets(source):
 def budget_info():
     from comfy import model_management
     if not model_management.sage_attention_enabled():
-        return 300_000, "SageAttention не используется"
+        return 300_000, "SageAttention is disabled"
     try:
         label = "SageAttention " + version("sageattention")
     except PackageNotFoundError:
@@ -41,5 +41,5 @@ def budget_info():
     # Fused H3 QKV stride is 21504. Leave margin below the signed 32-bit
     # Triton boundary and the separate unsigned 32-bit CUDA V boundary.
     if fixed:
-        return 199_000, label + " · int64 Q/K подтверждено"
-    return 99_000, label + " · исправление #387 не подтверждено"
+        return 199_000, label + " · 64-bit Q/K offsets verified"
+    return 99_000, label + " · fix #387 unverified"

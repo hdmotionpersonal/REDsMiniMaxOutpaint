@@ -68,20 +68,20 @@ function editor(node, data) {
     status.style.cssText = "flex:1;text-align:center;font-size:11px;min-width:0";
     const widget = name => node.widgets.find(w => w.name === name);
     const get = name => Number(widget(name)?.value || 0);
-    load.title = "Выберите видео с частотой 24 кадра/с. Звук сохранится на отдельном выходе.";
-    snap.title = "Увеличить отступы справа и снизу до ближайшего размера, кратного 32.";
-    reset.title = "Обнулить все четыре отступа. Видео и промпт останутся.";
-    fit.title = "Вписать весь холст в окно и сбросить панорамирование.";
-    canvas.title = "Тяните границы или углы для расширения. Колесо меняет масштаб, перетаскивание внутри кадра сдвигает вид, двойной щелчок вписывает холст.";
-    slider.title = "Прокрутить исходное видео, чтобы проверить границы на других кадрах.";
-    root.querySelector('[data-mode="Simple"]').title = "Основные настройки. Значения из Advanced сохраняются.";
-    root.querySelector('[data-mode="Advanced"]').title = "Показать бюджет токенов, модели, сэмплер, оптимизации и параметры превью.";
+    load.title = "Choose a 24 fps clip. The original soundtrack is available on the audio output.";
+    snap.title = "Extend the right and bottom margins until both dimensions are multiples of 32.";
+    reset.title = "Clear all four margins and keep the video and prompt.";
+    fit.title = "Fit the canvas to the editor and reset the pan position.";
+    canvas.title = "Drag edges or corners to expand. Scroll to zoom, drag inside to pan, or double-click to fit.";
+    slider.title = "Scrub the source video to check the margins on other frames.";
+    root.querySelector('[data-mode="Simple"]').title = "Show essential controls. Advanced settings stay active.";
+    root.querySelector('[data-mode="Advanced"]').title = "Show the token budget, models, sampling, memory and preview settings.";
     const specs = {...data.input.required, ...data.input.optional};
     for (const w of node.widgets) {
         const tip = specs[w.name]?.[1]?.tooltip;
         if (tip) w.tooltip = tip;
         if (tip && w.inputEl) w.inputEl.title = tip;
-        if (w.name === "control_after_generate") w.tooltip = "После запуска оставить seed, увеличить, уменьшить или выбрать случайный.";
+        if (w.name === "control_after_generate") w.tooltip = "Keep, increment, decrement or randomize the seed after each run.";
     }
     const setSocketTips = () => {
         for (const socket of node.inputs) {
