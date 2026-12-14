@@ -189,14 +189,18 @@ def sample_times(source_frames, tokens, fps):
 
 
 @torch.inference_mode()
-def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=False, on_first=None):
+def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=False, on_first=None, indices=None, cancelled=None):
     if x.device.type != "cpu":
         raise ValueError("Preview requires CPU samples")
     positions = sample_times(source_frames, x.shape[2], fps)
+    if indices is not None:
+        positions = positions[indices]
     result = []
     with torch.device('cpu'):
         start = 0
         while start < len(positions):
+            if cancelled and cancelled():
+                return None
             size = 1 if start == 0 and on_first else 8
             pos = positions[start:start+size]
             start += size
@@ -224,7 +228,7 @@ _disk_budget = 512 * 1024**2
 
 
 @torch.inference_mode()
-def _cuda_frames(entry, fps, x, device, poster):
+def _cuda_frames(entry, fps, x, device, poster, indices=None, cancelled=None):
     from safetensors.torch import load_file
     from .tiny_vae import TinyVAEDecoder
 
@@ -247,20 +251,48 @@ def _cuda_frames(entry, fps, x, device, poster):
         try:
             # Interpolate on CPU. TinyVAE transfers only one frame at a time.
             return timed_frames(x, entry["source_frames"], fps, decoder, None,
-                                entry["limit"], on_first=first if poster else None)
+                                entry["limit"], on_first=first if poster else None,
+                                indices=indices, cancelled=cancelled)
         finally:
             del decoder
 
 
-def _cuda_preview(entry, fps, previous, poster, device):
+def _preview_indices(count, tokens, budget):
+    # Place the first pass on the target timeline so every decoded frame is reused.
+    n = min(count, tokens, max(1, budget))
+    return np.arange(n) * count // n
+
+
+def _cuda_preview(entry, fps, previous, poster, device, draft=None, cancelled=None):
     x = torch.load(entry["path"], map_location="cpu", weights_only=True).float()
     delta = None
     if previous and previous.exists():
         old = torch.load(previous, map_location="cpu", weights_only=True).float()
         delta = (old.mul_(entry["scale"]).sub_(x).norm() / x.numel()**0.5).item()
         del old
-    frames = _cuda_frames(entry, fps, x, device, poster)
+    count = preview_count(entry["source_frames"], fps)
+    picks = _preview_indices(count, x.shape[2], entry.get("budget", 12))
+    if draft and len(picks) < count:
+        fast = _cuda_frames(entry, fps, x, device, poster, picks)
+        info = _write_preview(entry, fps, fast, delta)
+        draft(info)
+        if cancelled():
+            return None
+        missing = np.setdiff1d(np.arange(count), picks)
+        extra = _cuda_frames(entry, fps, x, device, None, missing, cancelled)
+        if extra is None or cancelled():
+            return None
+        frames = [None] * count
+        for indices, images in ((picks, fast), (missing, extra)):
+            for idx, image in zip(indices, images):
+                frames[idx] = image
+    else:
+        frames = _cuda_frames(entry, fps, x, device, poster)
     del x
+    return _write_preview(entry, fps, frames, delta)
+
+
+def _write_preview(entry, fps, frames, delta):
     encoded, w, h = _encode_animated_webp(frames, fps, entry["quality"], entry["limit"],
                                            round(entry["source_frames"] * 1000 / 24))
     if not encoded:
@@ -271,15 +303,17 @@ def _cuda_preview(entry, fps, previous, poster, device):
     return dict(w=w, h=h, delta=delta, cuda_initialized=True)
 
 
-def _decode_file(entry, fps, previous=None, poster=None):
+def _decode_file(entry, fps, previous=None, poster=None, draft=None, cancelled=None):
     with _process_lock:
         if not entry["path"].exists():
             return None
         device = comfy.model_management.get_torch_device()
         if entry["weights"] and device.type == "cuda" and torch.version.cuda:
             try:
-                return _cuda_preview(entry, fps, previous, poster, device)
+                return _cuda_preview(entry, fps, previous, poster, device, draft, cancelled)
             except Exception:
+                if cancelled and cancelled():
+                    return None
                 logging.exception("CUDA preview failed, retrying on CPU")
         args = {**entry, "fps": fps, "previous": previous, "poster": bool(poster)}
         script = Path(__file__).with_name("preview_cpu.py")
@@ -350,7 +384,7 @@ class _PreviewOverrideWrapper:
                  preview_fps=12, tiny_vae="none", source_frames=None):
         self.node_id = str(node_id)
         self.fps = preview_fps
-        self.settings = dict(limit=max_resolution, quality=jpeg_quality, source_frames=source_frames,
+        self.settings = dict(budget=preview_frames, limit=max_resolution, quality=jpeg_quality, source_frames=source_frames,
                              weights=folder_paths.get_full_path("vae_approx",tiny_vae)
                              if tiny_vae != "none" else None)
 
@@ -371,20 +405,32 @@ class _PreviewOverrideWrapper:
         _snapshot(noise,latent_shapes,previous)
         started = time.perf_counter()
         timings = []
+        latest = 0
 
         def encode(entry, prev, step, total, elapsed, avg):
             try:
                 fps = _rates.get(run,self.fps)
                 def poster(image):
                     send(step=step,total=total,poster=image)
-                info = _decode_file(entry,fps,prev,poster if step == 1 else None)
-                if not info:
-                    return
-                _remember(run,step,entry)
-                send(step=step,total=total,step_ms=elapsed,avg_step_ms=avg,
-                     sigma=levels[step-1],sigmas=None,fps=fps,mime="image/webp",
-                     source_frames=self.settings["source_frames"],
-                     image=base64.b64encode(entry["output"].read_bytes()).decode("ascii"),**info)
+                published = False
+
+                def cancelled():
+                    return latest > step or _rates.get(run, self.fps) != fps
+
+                def publish(info):
+                    nonlocal published
+                    if not published:
+                        _remember(run,step,entry)
+                    send(step=step,total=total,step_ms=elapsed,avg_step_ms=avg,
+                         sigma=levels[step-1],sigmas=None,fps=fps,mime="image/webp",
+                         refinement=published, source_frames=self.settings["source_frames"],
+                         image=base64.b64encode(entry["output"].read_bytes()).decode("ascii"),**info)
+                    published = True
+
+                info = _decode_file(entry, fps, prev, poster if step == 1 else None,
+                                    publish, cancelled)
+                if info and (not published or not cancelled()):
+                    publish(info)
             except Exception:
                 logging.exception("H3 preview failed")
             finally:
@@ -393,13 +439,14 @@ class _PreviewOverrideWrapper:
 
         with ThreadPoolExecutor(max_workers=1,thread_name_prefix="reds-preview") as pool:
             def on_step(step,x0,x,total):
-                nonlocal started,previous
+                nonlocal started,previous,latest
                 now = time.perf_counter()
                 elapsed = (now-started)*1000
                 started = now
                 timings.append(elapsed)
                 try:
                     index = step+1
+                    latest = index
                     path = temp / f"{run}-{index}.pt"
                     _snapshot(x0,latent_shapes,path)
                     entry = dict(self.settings,path=path,size=path.stat().st_size,

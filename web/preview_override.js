@@ -1125,6 +1125,15 @@ export function mountPreview(node) {
                         }
                         return;
                     }
+                    // A refinement replaces the current clip without appending a
+                    // sampling step or resetting the playhead, hover or pause.
+                    if (data.refinement) {
+                        if (runId === data.run && lastCurrentStep === data.step &&
+                            currentFps() === data.fps && data.image) {
+                            setStepBlob(data.step, b64ToBlob(data.image, data.mime));
+                        }
+                        return;
+                    }
                     if (data.source_frames && data.run) {
                         durationMs = data.source_frames * 1000 / 24;
                         runId = data.run;

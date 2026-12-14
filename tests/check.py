@@ -69,6 +69,30 @@ settings.update(preview_frames=3, preview_every=2, preview_decoder="Latent RGB")
 video = torch.rand(1,24,5,4,6)
 av = NestedTensor((video,torch.rand(1,32,2,12)))
 from reds import preview_override as preview
+from unittest.mock import patch
+
+# Verify the two passes partition the requested timeline without a GPU.
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "step.pt"
+    torch.save(torch.zeros(1,24,27,1,1), path)
+    entry = dict(path=path, source_frames=80, budget=12)
+    for interrupt in (False, True):
+        decoded, published = [], []
+        def decode(*args):
+            decoded.extend(args[5])
+            return list(args[5])
+        def write(entry, fps, frames, delta):
+            published.append(frames)
+            return {"n":len(frames)}
+        with patch.object(preview, "_cuda_frames", decode), patch.object(preview, "_write_preview", write):
+            info = preview._cuda_preview(entry,18,None,None,None,lambda _:None,lambda:interrupt)
+        assert published[0] == list(range(0,60,5))
+        if interrupt:
+            assert info is None and len(decoded) == 12
+        else:
+            assert published[1] == sorted(decoded) == list(range(60))
+    assert len(preview._preview_indices(4,27,12)) == 4
+print("PASS progressive preview reuse and cancellation")
 from PIL import Image
 import io
 if folder_paths.get_full_path("vae_approx","taeh3.safetensors"):
