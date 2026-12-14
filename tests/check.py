@@ -73,11 +73,22 @@ av = NestedTensor((video,torch.rand(1,32,2,12)))
 from reds import preview_override as preview
 from unittest.mock import patch, Mock
 from reds.h3_runtime import conditioning
+assert conditioning.fit_reference(864,768,76567,60) == (384,352)
+assert conditioning.fit_reference(640,480,1000,60) == (640,480)
+assert conditioning.fit_reference(320,320,84940,60) == (32,32)
+try:
+    conditioning.fit_reference(864,768,84941,60)
+except ValueError:
+    pass
+else:
+    raise AssertionError("impossible H3 token budget accepted")
+print("PASS H3 video reference budget")
 for n in range(4):
     pictures = [torch.full((2,128,192,3), (i+1)/4) for i in range(n)]
     prompt = "<Video 1> " + " ".join(f"<Picture {i+1}>" for i in range(n))
     clip, vae = Mock(), Mock()
-    clip.encode_from_tokens_scheduled.return_value = [[torch.zeros(1),{}]]
+    clip.tokenize.return_value = {"qwen":[[0]*20]}
+    clip.encode_from_tokens_scheduled.return_value = [[torch.zeros(1,20,8),{}]]
     vae.encode.side_effect = lambda x: torch.zeros(1,24,1,x.shape[1]//16,x.shape[2]//16)
     with patch.object(conditioning,"bind_reframe_latent",return_value=None):
         pos,_ = conditioning.condition(plate,clip,vae,prompt,984,pictures)
