@@ -93,15 +93,19 @@ Click the video to pause or resume. Drag the timeline to seek. The charts show s
 |---|---|
 | live_preview | Enables H3 LIVE. Turning it off uses the standard SamplerCustomAdvanced path. |
 | preview_decoder | TAEH3 uses the flat 2D decoder in models/vae_approx/taeh3.safetensors. Latent RGB provides a fallback without weights. |
+| preview_frames | Maximum draft frames per step, from 1 to 1,024. Default 12. The available latent time slices and the target preview frame count also cap this value. |
+| preview_refine | Enabled by default. Disable to keep the frame cap for both live previews and fps changes. Set preview_frames to 1 with refinement off for a still. |
 | preview_fps | Sets the preview rate from 1 to 60 fps while preserving source duration. |
 | preview_max_resolution | Limits the longer preview edge in pixels. Set to 0 for native size. |
 | preview_jpeg_quality | Controls WebP quality. The original parameter name preserves workflow compatibility. |
 
-On CUDA, TAEH3 first shows a draft limited by `preview_frames` (12 by default), the latent time slices and the requested frame count. For 80 source frames at 24 fps and an 18 fps preview, 12 frames play over 3.33 seconds. The second pass adds 48 frames without restarting playback. If a newer step arrives or the rate changes, refinement stops after the current group of up to eight frames. The draft remains available in history.
+Find `preview_frames` and `preview_refine` under `preview_decoder` in Advanced. With refinement off, the player spreads the selected frames over the full source duration. This can lower the effective preview fps.
+
+With refinement enabled on CUDA, TAEH3 first shows a draft limited by `preview_frames` (12 by default), the latent time slices and the requested frame count. For 80 source frames at 24 fps and an 18 fps preview, 12 frames play over 3.33 seconds. The second pass adds 48 frames without restarting playback. If a newer step arrives or the rate changes, refinement stops after the current group of up to eight frames. The draft remains available in history.
 
 Each step saves a looping WebP under `output/reds_outpaint/previews/<run_id>/step_0001.webp`, with the step number in the filename. The full preview frame count is the source duration times preview fps, rounded to the nearest integer. Padding frames are excluded. A five-second clip gives 60 frames at 12 fps or 80 at 16 fps. The node interpolates latent samples before decoding intermediate frames.
 
-Changing fps rebuilds the selected step from its saved x0 and applies the rate to subsequent steps. Earlier steps rebuild on demand. Manual rate changes and CPU decoding produce the full preview directly.
+Changing fps rebuilds the selected step from its saved x0 and applies the rate to subsequent steps. Earlier steps rebuild on demand. Manual rate changes and CPU decoding use one pass and respect the frame cap when refinement is off.
 
 TAEH3 decodes one frame at a time on CUDA and releases the decoder before WebP encoding. The native PyTorch allocator uses a private preview pool. If CUDA is unavailable or fails, a separate CPU process handles decoding. Browsers with ImageDecoder close each frame after drawing it.
 

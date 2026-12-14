@@ -137,6 +137,11 @@ with tempfile.TemporaryDirectory() as tmp:
             assert info is None and len(decoded) == 12
         else:
             assert published[1] == sorted(decoded) == list(range(60))
+    for cap, expected in ((1,1),(12,12),(1024,27)):
+        decoded, published = [], []
+        with patch.object(preview, "_cuda_frames", decode), patch.object(preview, "_write_preview", write):
+            result = preview._cuda_preview(dict(entry,refine=False,budget=cap),18,None,None,None)
+        assert result["n"] == len(decoded) == expected and len(published) == 1
     assert len(preview._preview_indices(4,27,12)) == 4
 print("PASS progressive preview reuse and cancellation")
 from PIL import Image

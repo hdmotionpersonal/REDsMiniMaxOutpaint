@@ -43,9 +43,13 @@ def main():
             data, _, _ = preview._encode_animated_webp([frame],opts["fps"],opts["quality"],opts["limit"])
             if data:
                 print("REDS_FRAME", data, flush=True)
+        picks = None
+        if not opts.get("refine", True):
+            count = preview.preview_count(opts["source_frames"], opts["fps"])
+            picks = preview._preview_indices(count, x.shape[2], opts["budget"])
         frames = preview.timed_frames(x,opts["source_frames"],opts["fps"],decoder,
                                      comfy.latent_formats.MiniMaxH3Video,opts["limit"],
-                                     on_first=emit_first if opts.get("poster") else None)
+                                     on_first=emit_first if opts.get("poster") else None, indices=picks)
         del x, decoder
         encoded,w,h = preview._encode_animated_webp(frames,opts["fps"],opts["quality"],
                                                    opts["limit"],round(opts["source_frames"]*1000/24))

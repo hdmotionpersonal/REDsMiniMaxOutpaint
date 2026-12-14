@@ -18,7 +18,7 @@ function setupModes(node, root, setSocketTips) {
             tab.style.color = active ? "#102129" : "#bed0d5";
         }
         for (const w of node.widgets) {
-            if (["source_file","suppress_default_preview","preview_every","preview_frames","preview_fps","audio_vae"].includes(w.name)) w.hidden = true;
+            if (["source_file","suppress_default_preview","preview_every","preview_fps","audio_vae"].includes(w.name)) w.hidden = true;
             else if (!simpleFields.has(w.name)) w.hidden = simple;
         }
         // Older saved graphs may restore only the original socket list.
@@ -304,6 +304,10 @@ function editor(node, data) {
         node.widgets.splice(node.widgets.indexOf(budget), 1);
         const position = node.widgets.indexOf(encoder);
         node.widgets.splice(position, 0, budget);
+        const refine = widget("preview_refine");
+        node.widgets.splice(node.widgets.indexOf(refine), 1);
+        const refinePosition = node.widgets.indexOf(widget("preview_frames")) + 1;
+        node.widgets.splice(refinePosition, 0, refine);
         const opts = data.input.optional.token_budget[1];
         // The old width (32..8192) occupied the new budget slot. Some
         // workflows also stored a budget after the width or after H3 LIVE.
@@ -321,6 +325,12 @@ function editor(node, data) {
                     migrated.splice(position, 0, saved);
                 }
                 migrated[position] = Math.min(migrated[position], opts.max);
+                info = {...info, widgets_values: migrated};
+            }
+            // Older workflows stored the numeric preview FPS immediately after preview_frames.
+            if (Array.isArray(info?.widgets_values) && typeof info.widgets_values[refinePosition] === "number") {
+                const migrated = info.widgets_values.slice();
+                migrated.splice(refinePosition, 0, true);
                 info = {...info, widgets_values: migrated};
             }
             return configure.call(this, info, ...args);

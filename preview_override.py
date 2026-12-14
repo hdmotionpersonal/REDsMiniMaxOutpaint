@@ -272,7 +272,9 @@ def _cuda_preview(entry, fps, previous, poster, device, draft=None, cancelled=No
         del old
     count = preview_count(entry["source_frames"], fps)
     picks = _preview_indices(count, x.shape[2], entry.get("budget", 12))
-    if draft and len(picks) < count:
+    if not entry.get("refine", True):
+        frames = _cuda_frames(entry, fps, x, device, poster, picks)
+    elif draft and len(picks) < count:
         fast = _cuda_frames(entry, fps, x, device, poster, picks)
         info = _write_preview(entry, fps, fast, delta)
         draft(info)
@@ -381,10 +383,10 @@ def _snapshot(x, shapes, path):
 
 class _PreviewOverrideWrapper:
     def __init__(self, max_resolution, node_id, jpeg_quality, suppress_default, preview_frames=1,
-                 preview_fps=12, tiny_vae="none", source_frames=None):
+                 preview_fps=12, tiny_vae="none", source_frames=None, refine=True):
         self.node_id = str(node_id)
         self.fps = preview_fps
-        self.settings = dict(budget=preview_frames, limit=max_resolution, quality=jpeg_quality, source_frames=source_frames,
+        self.settings = dict(budget=preview_frames, refine=refine, limit=max_resolution, quality=jpeg_quality, source_frames=source_frames,
                              weights=folder_paths.get_full_path("vae_approx",tiny_vae)
                              if tiny_vae != "none" else None)
 

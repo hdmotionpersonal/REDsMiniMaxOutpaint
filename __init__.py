@@ -163,7 +163,7 @@ def attach_preview(model, uid, p, source_frames):
     patched.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, "reds_h3_override",
         _PreviewOverrideWrapper(p["preview_max_resolution"], str(uid), p["preview_jpeg_quality"],
                                 p["suppress_default_preview"], p["preview_frames"], p["preview_fps"],
-                                tiny_vae=decoder, source_frames=source_frames))
+                                tiny_vae=decoder, source_frames=source_frames, refine=p.get("preview_refine", True)))
     return patched
 
 
@@ -207,13 +207,14 @@ class RedsOutpaint:
             "seq_threshold": ("INT", {"default":4096, "min":256, "max":262144, "step":256}),
             "live_preview": ("BOOLEAN", {"default":True}),
             "preview_decoder": (["TAEH3","Latent RGB"],),
-            "preview_frames": integer(12,128,1),
+            "preview_frames": integer(12,1024,1),
             "preview_fps": integer(12,60,1),
             "preview_every": integer(1,100,1),
             "preview_max_resolution": integer(512,2048,0),
             "preview_jpeg_quality": integer(85,100,30),
             "suppress_default_preview": ("BOOLEAN", {"default":True}),
         }, "hidden": {"unique_id":"UNIQUE_ID"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",),
+            "preview_refine": ("BOOLEAN", {"default": True}),
             "token_budget": ("INT", {"default": DEFAULT_BUDGET, "min": 20_000, "max": ceiling,
                                      "step": 1000, "display": "slider"}),
             "ref_image_1": ("IMAGE",), "ref_image_2": ("IMAGE",), "ref_image_3": ("IMAGE",),
