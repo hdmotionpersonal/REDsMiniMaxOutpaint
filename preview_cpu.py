@@ -13,7 +13,7 @@ def main():
     import comfy.options
     comfy.options.enable_args_parsing()
     import torch
-    torch.set_num_threads(min(4,os.cpu_count() or 1))
+    torch.set_num_threads(min(12,max(1,(os.cpu_count() or 1)//2)))
     torch.set_default_device("cpu")
     import comfy.latent_formats
     from safetensors.torch import load_file
@@ -36,10 +36,16 @@ def main():
         if opts["weights"]:
             try:
                 decoder = TinyVAEDecoder(load_file(opts["weights"],device="cpu"),device=cpu,dtype=torch.float32)
+                decoder.model.to(memory_format=torch.channels_last)
             except (OSError, RuntimeError, KeyError, ValueError):
                 decoder = None  # Keep preview available via Latent RGB.
+        def emit_first(frame):
+            data, _, _ = preview._encode_animated_webp([frame],opts["fps"],opts["quality"],opts["limit"])
+            if data:
+                print("REDS_FRAME", data, flush=True)
         frames = preview.timed_frames(x,opts["source_frames"],opts["fps"],decoder,
-                                     comfy.latent_formats.MiniMaxH3Video,opts["limit"])
+                                     comfy.latent_formats.MiniMaxH3Video,opts["limit"],
+                                     on_first=emit_first if opts.get("poster") else None)
         del x, decoder
         encoded,w,h = preview._encode_animated_webp(frames,opts["fps"],opts["quality"],
                                                    opts["limit"],round(opts["source_frames"]*1000/24))
@@ -50,7 +56,7 @@ def main():
         stage = output.with_suffix(".partial")
         stage.write_bytes(base64.b64decode(encoded))
         stage.replace(output)
-        print(json.dumps(dict(w=w,h=h,delta=delta,cuda_initialized=torch.cuda.is_initialized())))
+        print("REDS_RESULT", json.dumps(dict(w=w,h=h,delta=delta,cuda_initialized=torch.cuda.is_initialized())))
 
 
 if __name__ == "__main__":

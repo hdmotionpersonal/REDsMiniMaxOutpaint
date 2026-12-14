@@ -23,10 +23,12 @@ from .tiny_vae import load_tiny_vae_decoder
 
 from pathlib import Path
 import uuid
-try:
-    from server import PromptServer
-except ImportError:
-    PromptServer = None
+PromptServer = None
+if __package__ != "reds_worker":
+    try:
+        from server import PromptServer
+    except ImportError:
+        pass
 
 def _decode_video_frames_l2rgb(x0, latent_format, max_frames, stride=1):
     # Bulk-blocking GPU→CPU copy (not per-frame non_blocking) avoids torn frames at high res.
@@ -186,14 +188,17 @@ def sample_times(source_frames, tokens, fps):
 
 
 @torch.inference_mode()
-def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=False):
+def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=False, on_first=None):
     if x.device.type != "cpu":
         raise ValueError("Preview requires CPU samples")
     positions = sample_times(source_frames, x.shape[2], fps)
     result = []
     with torch.device('cpu'):
-        for start in range(0,len(positions),8):
-            pos = positions[start:start+8]
+        start = 0
+        while start < len(positions):
+            size = 1 if start == 0 and on_first else 8
+            pos = positions[start:start+size]
+            start += size
             lo = torch.as_tensor(pos.astype(np.int64),device=x.device)
             hi = (lo+1).clamp_max(x.shape[2]-1)
             mix = torch.as_tensor(pos%1,device=x.device,dtype=x.dtype).view(1,1,-1,1,1)
@@ -203,6 +208,8 @@ def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=Fal
             else:
                 block,_ = _tiny_vae_decode_frames(decoder,samples,compile_preview=compile_preview)
                 result.extend(_frames_to_arrays(block,limit))
+            if start == 1 and on_first and result:
+                on_first(result[0])
     return result
 
 
@@ -216,21 +223,33 @@ _process_lock = threading.Lock()
 _disk_budget = 512 * 1024**2
 
 
-def _decode_file(entry, fps, previous=None):
+def _decode_file(entry, fps, previous=None, poster=None):
     with _process_lock:
         if not entry["path"].exists():
             return None
-        args = {**entry, "fps": fps, "previous": previous}
+        args = {**entry, "fps": fps, "previous": previous, "poster": bool(poster)}
         script = Path(__file__).with_name("preview_cpu.py")
         env = dict(os.environ, CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1",
                    ROCR_VISIBLE_DEVICES="-1", OMP_NUM_THREADS="4", MKL_NUM_THREADS="4")
-        result = subprocess.run(
-            [sys.executable, "-s", str(script), str(Path(folder_paths.__file__).parent)],
-            input=json.dumps(args, default=str), env=env, text=True, capture_output=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if result.returncode:
-            raise RuntimeError(result.stderr[-2000:])
-        return json.loads(result.stdout.splitlines()[-1])
+        command = [sys.executable, "-s", str(script), str(Path(folder_paths.__file__).parent)]
+        with subprocess.Popen(command, env=env, text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                              errors="replace") as child:
+            child.stdin.write(json.dumps(args, default=str))
+            child.stdin.close()
+            log = ""
+            result = None
+            for line in child.stdout:
+                if line.startswith("REDS_FRAME ") and poster:
+                    poster(line.split()[1])
+                elif line.startswith("REDS_RESULT "):
+                    result = json.loads(line.split(" ",1)[1])
+                else:
+                    log = (log + line)[-2000:]
+            if child.wait() or result is None:
+                raise RuntimeError(log)
+            return result
 
 
 def rebuild_step(run, step, fps):
@@ -302,7 +321,9 @@ class _PreviewOverrideWrapper:
         def encode(entry, prev, step, total, elapsed, avg):
             try:
                 fps = _rates.get(run,self.fps)
-                info = _decode_file(entry,fps,prev)
+                def poster(image):
+                    send(step=step,total=total,poster=image)
+                info = _decode_file(entry,fps,prev,poster if step == 1 else None)
                 if not info:
                     return
                 _remember(run,step,entry)

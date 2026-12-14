@@ -901,7 +901,7 @@ export function mountPreview(node) {
                 visibleVideo.style.opacity = "0";
                 pendingVideo.pause();
                 pendingVideo.style.opacity = "0";
-                visibleImg.style.opacity = "1";
+                visibleImg.style.opacity = videoCanvas.style.opacity === "1" ? "0" : "1";
                 currentMp4Url = null;
             }
             function setStepBlob(stepIdx, blob) {
@@ -942,6 +942,8 @@ export function mountPreview(node) {
             }
             function resetFrames() {
                 releaseDecoder();
+                imgA.removeAttribute("src");
+                imgB.removeAttribute("src");
                 for (const u of stepBlobUrls) {
                     if (u) try { URL.revokeObjectURL(u); } catch {}
                 }
@@ -1112,7 +1114,16 @@ export function mountPreview(node) {
                         cachedSigmas = data.sigmas;
                         cachedDbCurve = Array.isArray(data.db_curve) ? data.db_curve : null;
                         resetHistory();
+                        runId = data.run;
                         applySdLegend();
+                    }
+                    if (data.poster) {
+                        if (lastCurrentStep === 0 && runId === data.run) {
+                            placeholder.remove();
+                            visibleImg.src = "data:image/webp;base64," + data.poster;
+                            visibleImg.style.opacity = "1";
+                        }
+                        return;
                     }
                     if (data.source_frames && data.run) {
                         durationMs = data.source_frames * 1000 / 24;
