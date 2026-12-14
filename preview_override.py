@@ -1,5 +1,7 @@
 # Adapted 2026-12-13 from kijai/ComfyUI-KJNodes ab72eda7ffad6280422d71ab7d54d3fb87c0ba18, GPL-3.0. See THIRD_PARTY.md.
 import base64
+from collections import OrderedDict
+import weakref
 import fractions
 import io as pyio
 import logging
@@ -222,7 +224,7 @@ def _mux_aac(container, av, astream, wave, sample_rate):
     container.mux(astream.encode(None))
 
 
-def _encode_animated_webp(frames, fps, quality, max_res):
+def _encode_animated_webp(frames, fps, quality, max_res, duration_ms=None):
     if not frames:
         return None, 0, 0
     pil_frames = []
@@ -233,7 +235,10 @@ def _encode_animated_webp(frames, fps, quality, max_res):
         if max_res and max_res > 0 and (pf.width > max_res or pf.height > max_res):
             pf = ImageOps.contain(pf, (max_res, max_res), Image.LANCZOS)
         pil_frames.append(pf)
-    duration_ms = max(1, int(round(1000 / max(1, fps))))
+    length = len(pil_frames)
+    total_ms = duration_ms or round(length * 1000 / fps)
+    boundaries = [round(i * total_ms / length) for i in range(length+1)]
+    durations = [max(1,b-a) for a,b in zip(boundaries,boundaries[1:])]
     buf = pyio.BytesIO()
     try:
         pil_frames[0].save(
@@ -241,7 +246,7 @@ def _encode_animated_webp(frames, fps, quality, max_res):
             format="WEBP",
             save_all=True,
             append_images=pil_frames[1:],
-            duration=duration_ms,
+            duration=durations if length>1 else durations[0],
             loop=0,
             quality=quality,
             method=4,
@@ -554,12 +559,91 @@ def _normalize_packed_x0(x0, latent_shapes, num_keyframes):
     return x0
 
 
+# Cache only detached video samples, never the sampler or its diffusion model.
+_steps = OrderedDict()
+_rates = {}
+_cache_lock = threading.Lock()
+_decode_lock = threading.Lock()
+
+
+def remember_step(run, step, latent, source_frames, decoder, fmt, limit, quality, directory):
+    with _cache_lock:
+        decoder_ref = weakref.ref(decoder) if decoder is not None else None
+        _steps[run, step] = (latent, source_frames, decoder_ref, fmt, limit, quality, directory)
+        while len(_steps)>1 and sum(v[0].nbytes for v in _steps.values()) > 512*1024**2:
+            (old_run, _), _entry = _steps.popitem(last=False)
+            if old_run != run and not any(k[0]==old_run for k in _steps):
+                _rates.pop(old_run, None)
+
+
+def preview_count(source_frames, fps):
+    return max(1, (source_frames*fps + 12)//24)
+
+
+def sample_times(source_frames, tokens, fps):
+    # H3 token endpoints follow 0,4,8,12,16,17,... in source frame units.
+    positions = np.cumsum(np.resize([1,4,4,4,4],tokens))-1
+    count = preview_count(source_frames, fps)
+    times = np.minimum(np.arange(count)*source_frames/count, source_frames-1)
+    return np.interp(times, positions, np.arange(tokens))
+
+
+@torch.inference_mode()
+def timed_frames(x, source_frames, fps, decoder, fmt, limit, compile_preview=False):
+    positions = sample_times(source_frames, x.shape[2], fps)
+    result = []
+    with _decode_lock:
+        for start in range(0,len(positions),8):
+            pos = positions[start:start+8]
+            lo = torch.as_tensor(pos.astype(np.int64),device=x.device)
+            hi = (lo+1).clamp_max(x.shape[2]-1)
+            mix = torch.as_tensor(pos%1,device=x.device,dtype=x.dtype).view(1,1,-1,1,1)
+            samples = torch.lerp(x.index_select(2,lo),x.index_select(2,hi),mix)
+            if decoder is None:
+                result.extend(_decode_video_frames_l2rgb(samples,fmt,0))
+            else:
+                block,_ = _tiny_vae_decode_frames(decoder,samples,compile_preview=compile_preview)
+                result.extend(_frames_to_arrays(block,limit))
+    return result
+
+
+_replay_decoder = None
+
+
+@torch.inference_mode()
+def rebuild_step(run, step, fps):
+    global _replay_decoder
+    with _cache_lock:
+        entry = _steps.get((run,step))
+        if entry is None:
+            return None
+        _rates[run] = fps
+    x, source_frames, decoder_ref, fmt, limit, quality, directory = entry
+    decoder = decoder_ref() if decoder_ref else None
+    if decoder_ref and decoder is None:
+        with _decode_lock:
+            if _replay_decoder is None:
+                _replay_decoder = load_tiny_vae_decoder("taeh3.safetensors")
+            decoder = _replay_decoder
+    frames = timed_frames(x,source_frames,fps,decoder,fmt,limit)
+    encoded,_,_ = _encode_animated_webp(frames,fps,quality,limit,round(source_frames*1000/24))
+    data = base64.b64decode(encoded)
+    with _cache_lock:
+        if _rates.get(run)==fps:
+            try:
+                (directory / f"step_{step:04d}.webp").write_bytes(data)
+            except OSError:
+                logging.exception("Could not save refreshed preview")
+    return data
+
+
 class _PreviewOverrideWrapper:
-    def __init__(self, max_resolution, node_id, jpeg_quality, suppress_default, preview_frames=1, preview_fps=12, vae=None, tiny_vae="none", audio_vae=None):
+    def __init__(self, max_resolution, node_id, jpeg_quality, suppress_default, preview_frames=1, preview_fps=12, vae=None, tiny_vae="none", audio_vae=None, source_frames=None):
         self.max_resolution = max_resolution
         self.node_id = str(node_id) if node_id is not None else None
         self.jpeg_quality = jpeg_quality
         self.suppress_default = suppress_default
+        self.source_frames = source_frames
         self.preview_frames = preview_frames
         self.preview_fps = preview_fps
         self.vae = vae
@@ -710,7 +794,7 @@ class _PreviewOverrideWrapper:
 
         preview_dir = Path(folder_paths.get_output_directory()) / "reds_outpaint" / "previews" / uuid.uuid4().hex
         encoder = _AsyncPreviewEncoder()
-        animate_video = self.preview_frames > 1
+        animate_video = bool(self.source_frames) or self.preview_frames > 1
         anim_frames = self.preview_frames
         anim_fps = self.preview_fps
 
@@ -758,10 +842,21 @@ class _PreviewOverrideWrapper:
             std[std < 1.0] = 1.0
             return (wave / std)[0].clamp_(-1, 1).numpy()
 
-        def produce_frames(x0_view):
+        def produce_frames(x0_view, rate):
             # (frames, span): a [T, 3, H, W] CPU tensor from the tiny VAE, else a PIL list from
             # whichever previewer applies, else []; span = latent tokens (first, last) the frames cover
             nonlocal tiny_vae
+            if self.source_frames and x0_view.ndim==5:
+                try:
+                    batch = timed_frames(x0_view,self.source_frames,rate,tiny_vae,
+                                         model_patcher.model.latent_format,max_res,compile_preview)
+                    if batch:
+                        return batch, None
+                except Exception:
+                    logging.exception("Timed TAEH3 preview failed")
+                    tiny_vae = None
+                    return timed_frames(x0_view,self.source_frames,rate,None,
+                                        model_patcher.model.latent_format,max_res), None
             max_pil = anim_frames if animate_video else 1
             if tiny_vae is not None:
                 try:
@@ -811,12 +906,13 @@ class _PreviewOverrideWrapper:
                     # NEVER rebind x0 — the sampler reuses the same tensor downstream
                     # (unpack_latents reshapes it). Preview mutations stay on x0_view.
                     x0_view = _normalize_packed_x0(x0, latent_shapes, num_keyframes)
-                    frames, span = produce_frames(x0_view)
+                    rate = _rates.get(preview_dir.name, anim_fps)
+                    frames, span = produce_frames(x0_view, rate)
 
                     if isinstance(frames, torch.Tensor):
                         pil_first = _frame_to_pil(frames[0])
                     elif frames:
-                        pil_first = frames[0]
+                        pil_first = _as_pil(frames[0])
                         if pil_first.mode != "RGB":
                             pil_first = pil_first.convert("RGB")
                             frames[0] = pil_first
@@ -856,12 +952,15 @@ class _PreviewOverrideWrapper:
                         avg_step_ms = (sum(state["step_ms_window"]) / len(state["step_ms_window"])) if state["step_ms_window"] else None
                         sigma_val = sigmas_list[step] if 0 <= step < len(sigmas_list) else None
                         sent_step = step + 1
+                        if self.source_frames:
+                            remember_step(preview_dir.name,sent_step,x0_cpu_now,self.source_frames,
+                                          tiny_vae,model_patcher.model.latent_format,max_res,quality,preview_dir)
 
                         def _encode_and_send(
                             frames=frames, span=span, x0_cpu_now=x0_cpu_now, prev_x0_cpu=prev_x0_cpu,
                             audio_wave=audio_wave, n_tokens=n_tokens,
                             step_ms=step_ms, avg_step_ms=avg_step_ms, sigma_val=sigma_val,
-                            sent_step=sent_step, total_steps_=total_steps_,
+                            sent_step=sent_step, total_steps_=total_steps_, anim_fps=rate,
                         ):
                             frames = _materialize_frames(frames, max_res)
                             frac = _token_span_fraction(span, n_tokens, frame_pattern)
@@ -882,9 +981,9 @@ class _PreviewOverrideWrapper:
                                 except Exception as e:
                                     logging.warning(f"[KJ PreviewOverride] spectrogram failed: {e}")
 
-                            if len(frames) > 1:
+                            if len(frames) > 1 or self.source_frames:
                                 fps_out = anim_fps
-                                b64, w_, h_ = _encode_animated_webp(frames, anim_fps, quality, max_res)
+                                b64, w_, h_ = _encode_animated_webp(frames, anim_fps, quality, max_res, round(self.source_frames*1000/24) if self.source_frames else None)
                                 mime = "image/webp"
                             else:
                                 pil_send = _as_pil(frames[0])
@@ -919,6 +1018,8 @@ class _PreviewOverrideWrapper:
                                     "w": w_,
                                     "h": h_,
                                     "step": sent_step,
+                                    "run": preview_dir.name,
+                                    "source_frames": self.source_frames,
                                     "total": total_steps_,
                                     "sigma": sigma_val,
                                     "sigmas": None,

@@ -640,7 +640,35 @@ export function mountPreview(node) {
                 if (hoverStep != null) return hoverStep;
                 return lastCurrentStep;
             }
-            // Read preview_fps live each tick so the widget retimes playback without re-encoding.
+            let durationMs = 0, runId, delay;
+            const requestedRates = new Map();
+            function refreshRate() {
+                clearTimeout(delay);
+                delay = setTimeout(async () => {
+                    const step = activeStepIdx(), fps = currentFps(), run = runId;
+                    if (!run || step<1 || !stepBlobUrls[step] || requestedRates.get(step)===fps) return;
+                    if (stepFps[step]===fps && !requestedRates.has(step)) return;
+                    requestedRates.set(step,fps);
+                    rateText.textContent = fps+" fps …";
+                    try {
+                        const response = await api.fetchApi("/reds_outpaint/retime",{
+                            method:"POST",headers:{"Content-Type":"application/json"},
+                            body:JSON.stringify({run,step,fps})
+                        });
+                        if (!response.ok) throw new Error("Preview unavailable: "+response.status);
+                        const blob = await response.blob();
+                        if (runId!==run || currentFps()!==fps) return;
+                        stepFps[step] = fps;
+                        setStepBlob(step,blob);
+                        syncSpeed();
+                    } catch (err) {
+                        if (runId===run && currentFps()===fps) rateText.textContent = fps+" fps ⚠";
+                        console.warn(err);
+                    } finally {
+                        if (requestedRates.get(step)===fps) requestedRates.delete(step);
+                    }
+                },200);
+            }
             const fpsWidget = node.widgets?.find(w => w.name === "preview_fps");
             function currentFps() {
                 const v = +fpsWidget?.value;
@@ -663,7 +691,7 @@ export function mountPreview(node) {
             function clipDurationMs() {
                 if (mp4Active()) return visibleVideo.duration * 1000;
                 const v = stepVideoFrames[activeStepIdx()];
-                if (v && v.frames.length > 1) return v.frames.length * (1000 / currentFps());
+                if (v && v.frames.length > 1) return durationMs || v.frames.length * (1000 / currentFps());
                 return 0;
             }
             function getProgress() {
@@ -749,8 +777,8 @@ export function mountPreview(node) {
                 const v = stepVideoFrames[idx];
                 if (!v) return false;
                 if (playbackStartMs == null) playbackStartMs = performance.now();
-                const frameDurMs = 1000 / currentFps();
-                const totalMs = v.frames.length * frameDurMs;
+                const totalMs = durationMs || v.frames.length * 1000 / currentFps();
+                const frameDurMs = totalMs / v.frames.length;
                 const elapsed = elapsedMs() % totalMs;
                 const fIdx = Math.min(v.frames.length - 1, Math.floor(elapsed / frameDurMs));
                 const frame = v.frames[fIdx];
@@ -862,9 +890,13 @@ export function mountPreview(node) {
                     try { URL.revokeObjectURL(stepBlobUrls[stepIdx]); } catch {}
                 }
                 stepBlobUrls[stepIdx] = url;
-                liveBlobUrl = url;
+                if (stepIdx >= lastCurrentStep || stepIdx===0) liveBlobUrl = url;
                 if (blob.type === "image/webp") {
                     decodeAnimatedBlob(blob).then(v => {
+                        if (stepBlobUrls[stepIdx] !== url) {
+                            v?.frames.forEach(frame=>frame.close());
+                            return;
+                        }
                         if (!v) {
                             // Single-frame webp — show via the img path.
                             if (hoverStep == null && lockedStep == null && liveBlobUrl === url) {
@@ -935,6 +967,7 @@ export function mountPreview(node) {
                 // Scrub priority: locked > hover > live. Locked persists past mouseleave.
                 const displayStep = lockedStep != null ? lockedStep : hoverStep;
                 const targetIdx = displayStep != null ? displayStep : lastCurrentStep;
+                if (stepFps[targetIdx] && stepFps[targetIdx]!==currentFps()) refreshRate();
                 if (stepMp4Urls[targetIdx]) {
                     stopVideoLoop();
                     showMp4(stepMp4Urls[targetIdx]);
@@ -1024,7 +1057,7 @@ export function mountPreview(node) {
             speed.style.cssText = "width:90px;accent-color:#65e5d1";
             const rateText = document.createElement("span");
             function syncSpeed() { speed.value = currentFps(); rateText.textContent = speed.value+" fps"; }
-            speed.oninput = () => { fpsWidget.value = Number(speed.value); syncSpeed(); };
+            speed.oninput = () => { fpsWidget.value = Number(speed.value); syncSpeed(); refreshRate(); };
             speed.onpointerdown = e => e.stopPropagation();
             speed.onmousedown = e => e.stopPropagation();
             speed.onchange = () => node.graph?.change();
@@ -1035,6 +1068,9 @@ export function mountPreview(node) {
             view.computeSize = width => [width,510];
 
             function resetHistory() {
+                clearTimeout(delay);
+                requestedRates.clear();
+                durationMs = 0; runId = null;
                 history.stepMs.length = 0;
                 history.delta.length = 0;
                 resetFrames();
@@ -1052,6 +1088,11 @@ export function mountPreview(node) {
                         cachedDbCurve = Array.isArray(data.db_curve) ? data.db_curve : null;
                         resetHistory();
                         applySdLegend();
+                    }
+                    if (data.source_frames && data.run) {
+                        durationMs = data.source_frames * 1000 / 24;
+                        runId = data.run;
+                        if (data.fps!==currentFps()) refreshRate();
                     }
                     // Indexed by boundary; step 0 = initial noise (image optional).
                     if (typeof data.image === "string") {
@@ -1098,6 +1139,7 @@ export function mountPreview(node) {
             node._redsPreviewHandler = handler;
 
             chainCallback(node, "onRemoved", function () {
+                clearTimeout(delay); runId = null;
                 node._redsPreviewHandler = null;
                 resetFrames();
                 stopVideoLoop();

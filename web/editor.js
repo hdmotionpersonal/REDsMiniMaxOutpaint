@@ -18,7 +18,7 @@ function setupModes(node, root) {
             tab.style.color = active ? "#102129" : "#bed0d5";
         }
         for (const w of node.widgets) {
-            if (["source_file","preview_every","preview_fps","audio_vae"].includes(w.name)) w.hidden = true;
+            if (["source_file","preview_every","preview_frames","preview_fps","audio_vae"].includes(w.name)) w.hidden = true;
             else if (!simpleFields.has(w.name)) w.hidden = simple;
         }
         // Preserve linked slots and their graph indices during configuration.

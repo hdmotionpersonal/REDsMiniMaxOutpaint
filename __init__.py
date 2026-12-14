@@ -97,9 +97,25 @@ async def preview(request):
         raise web.HTTPBadRequest(text="Cannot read video frame")
 
 
+async def refresh_preview(request):
+    from .preview_override import rebuild_step
+    try:
+        params = await request.json()
+        fps = int(params["fps"])
+        if not 1 <= fps <= 60:
+            raise ValueError
+        result = await asyncio.to_thread(rebuild_step, str(params["run"]), int(params["step"]), fps)
+    except (KeyError, ValueError, TypeError):
+        raise web.HTTPBadRequest()
+    if result is None:
+        raise web.HTTPNotFound(text="Preview cache expired")
+    return web.Response(body=result, content_type="image/webp", headers={"Cache-Control": "no-store"})
+
+
 server = getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 if server is not None:
     server.routes.get("/reds_outpaint/frame")(preview)
+    server.routes.post("/reds_outpaint/retime")(refresh_preview)
 
 
 def canvas(rgb, left, right, top, bottom, feather):
@@ -135,7 +151,7 @@ def optimize(model, p):
     return model
 
 
-def attach_preview(model, uid, p):
+def attach_preview(model, uid, p, source_frames):
     from .preview_override import _PreviewOverrideWrapper
     from comfy.patcher_extension import WrappersMP
     decoder = "taeh3.safetensors" if p["preview_decoder"] == "TAEH3" else "none"
@@ -143,7 +159,7 @@ def attach_preview(model, uid, p):
     patched.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, "reds_h3_override",
         _PreviewOverrideWrapper(p["preview_max_resolution"], str(uid), p["preview_jpeg_quality"],
                                 p["suppress_default_preview"], p["preview_frames"], p["preview_fps"],
-                                tiny_vae=decoder))
+                                tiny_vae=decoder, source_frames=source_frames))
     return patched
 
 
@@ -227,7 +243,7 @@ class RedsOutpaint:
             sampler = call("KSamplerSelect", p["sampler"])[0]
         model = optimize(model, p)
         if p["live_preview"]:
-            model = attach_preview(model, unique_id, p)
+            model = attach_preview(model, unique_id, p, len(rgb))
         guider = call("BasicGuider", model, positive)[0]
         noise = call("RandomNoise", p["seed"])[0]
         sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
