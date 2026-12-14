@@ -26,7 +26,9 @@ schema = node.INPUT_TYPES()
 print({k:v[1]["default"] for k,v in schema["required"].items() if k in
        ("model","lora","turbo_lora","text_encoder","video_vae","audio_vae")})
 rgb = torch.rand(5,64,96,3)
-assert set(schema["optional"]) == {"custom_sampler", "custom_sigmas"}
+for i in range(1,4):
+    assert schema["optional"][f"ref_image_{i}"] == ("IMAGE",)
+assert {"custom_sampler","custom_sigmas"} <= schema["optional"].keys()
 with tempfile.TemporaryDirectory() as tmp:
     folder_paths.set_input_directory(tmp)
     name = "sample clip.mp4"
@@ -69,7 +71,24 @@ settings.update(preview_frames=3, preview_every=2, preview_decoder="Latent RGB")
 video = torch.rand(1,24,5,4,6)
 av = NestedTensor((video,torch.rand(1,32,2,12)))
 from reds import preview_override as preview
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+from reds.h3_runtime import conditioning
+for n in range(4):
+    pictures = [torch.full((2,128,192,3), (i+1)/4) for i in range(n)]
+    prompt = "<Video 1> " + " ".join(f"<Picture {i+1}>" for i in range(n))
+    clip, vae = Mock(), Mock()
+    clip.encode_from_tokens_scheduled.return_value = [[torch.zeros(1),{}]]
+    vae.encode.side_effect = lambda x: torch.zeros(1,24,1,x.shape[1]//16,x.shape[2]//16)
+    with patch.object(conditioning,"bind_reframe_latent",return_value=None):
+        pos,_ = conditioning.condition(plate,clip,vae,prompt,984,pictures)
+    items = clip.tokenize.call_args.kwargs["minimax_ref_items"]
+    blocks = pos[0][1]["minimax_refs"]
+    assert [v["type"] for v in items] == [v["kind"] for v in blocks] == ["image"]*n+["video"]
+    for i,item in enumerate(items[:-1]):
+        img = item["data"]
+        assert img.shape[0] == 1 and abs(float(img.mean())-(i+1)/4)<0.01
+        assert img.shape[1:3] == (blocks[i]["latent_h"]*16,blocks[i]["latent_w"]*16)
+print("PASS 0-3 image references with video")
 
 # Verify the two passes partition the requested timeline without a GPU.
 with tempfile.TemporaryDirectory() as tmp:

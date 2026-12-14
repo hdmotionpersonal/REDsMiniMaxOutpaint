@@ -211,7 +211,9 @@ class RedsOutpaint:
             "preview_max_resolution": integer(512,2048,0),
             "preview_jpeg_quality": integer(85,100,30),
             "suppress_default_preview": ("BOOLEAN", {"default":True}),
-        }, "hidden": {"unique_id":"UNIQUE_ID"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",)}}
+        }, "hidden": {"unique_id":"UNIQUE_ID"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",),
+            "ref_image_1": ("IMAGE",), "ref_image_2": ("IMAGE",), "ref_image_3": ("IMAGE",),
+        }}
 
     @classmethod
     def IS_CHANGED(cls, source_file, **kwargs):
@@ -228,7 +230,9 @@ class RedsOutpaint:
         del padded, hole, alpha, protect
         clip = nodes.CLIPLoader().load_clip(p["text_encoder"], "minimax")[0]
         video_vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
-        positive, latent = condition(plate, clip, video_vae, p["prompt"], p["reference_width"])
+        images = [p[key] for key in ("ref_image_1", "ref_image_2", "ref_image_3")
+                  if p.get(key) is not None]
+        positive, latent = condition(plate, clip, video_vae, p["prompt"], p["reference_width"], images)
         del clip, plate, video_vae
         model = nodes.UNETLoader().load_unet(p["model"], "default")[0]
         if p["lora"] != "None":

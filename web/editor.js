@@ -21,6 +21,10 @@ function setupModes(node, root) {
             if (["source_file","suppress_default_preview","preview_every","preview_frames","preview_fps","audio_vae"].includes(w.name)) w.hidden = true;
             else if (!simpleFields.has(w.name)) w.hidden = simple;
         }
+        // Older saved graphs may restore only the original socket list.
+        for (const name of ["ref_image_1","ref_image_2","ref_image_3"]) {
+            if (!node.inputs.some(i => i.name === name)) node.addInput(name,"IMAGE");
+        }
         // Preserve linked slots and their graph indices during configuration.
         const optional = node.inputs.filter(i => sockets.some(([name]) => i.name===name));
         if (simple && optional.every(i => i.link == null)) {
