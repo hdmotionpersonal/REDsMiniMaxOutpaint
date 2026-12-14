@@ -21,7 +21,6 @@ TIPS = {
     "scheduler": "How noise levels are distributed across steps. A connected custom_sigmas input overrides this schedule.",
     "denoise": "Fraction of the noise schedule to use. Set to 1 for the full range. Ignored when custom_sigmas is connected.",
     "seed": "Initial noise seed. Choose fixed and keep the same seed when comparing settings.",
-    "reference_width": "Maximum video reference width before H3 grid alignment. The token budget may reduce it further. Output dimensions stay fixed.",
     "text_encoder": "MiniMax H3 Qwen3-VL encoder for the prompt, reference images and sampled video frames.",
     "video_vae": "MiniMax H3 video VAE for encoding the canvas and references. Use a compatible VAE to decode the output.",
     "audio_vae": "Legacy field for saved workflows. The audio output uses the source soundtrack.",

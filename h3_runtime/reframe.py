@@ -110,19 +110,6 @@ def cell_noise_mask(plate):
     return cells.repeat_interleave(2, dim=1).repeat_interleave(2, dim=2).unsqueeze(0).unsqueeze(0)
 
 
-def conditioning_inputs(plate, reference_width):
-    if type(reference_width) is not int or reference_width < 32:
-        raise ValueError("Reference width must be an integer of at least 32 pixels")
-    _, h, w, _ = plate.model_plate.shape
-    rw = min(w, reference_width)
-    rh = max(32, round(h * rw / w / 2) * 2)
-    image = plate.model_plate
-    if (rw, rh) != (w, h):
-        image = F.interpolate(image.movedim(-1, 1), size=(rh, rw), mode="bilinear",
-                              align_corners=False, antialias=True).movedim(1, -1)
-    return image
-
-
 def bind_reframe_latent(plate, reference_latent, video_vae):
     template_video, template_audio = nested_av_parts(reference_latent)
     encoded = video_vae.encode(plate.model_plate)

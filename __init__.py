@@ -196,7 +196,6 @@ class RedsOutpaint:
             "scheduler": (k.SCHEDULERS, {"default": "simple"}),
             "denoise": ("FLOAT", {"default": 1., "min": .01, "max": 1., "step": .01}),
             "seed": integer(2, 2**64-1),
-            "reference_width": ("INT", {"default": 984, "min": 32, "max": 8192, "step": 2}),
             "text_encoder": choice("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
             "video_vae": choice("vae", "minimax_h3_video_vae_fp16.safetensors"),
             # Retain the old widget position for saved workflows.
@@ -245,7 +244,7 @@ class RedsOutpaint:
         video_vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
         images = [p[key] for key in ("ref_image_1", "ref_image_2", "ref_image_3")
                   if p.get(key) is not None]
-        positive, latent = condition(plate, clip, video_vae, p["prompt"], p["reference_width"], images,
+        positive, latent = condition(plate, clip, video_vae, p["prompt"], images,
                                      p.get("token_budget", DEFAULT_BUDGET))
         del clip, plate, video_vae
         model = nodes.UNETLoader().load_unet(p["model"], "default")[0]

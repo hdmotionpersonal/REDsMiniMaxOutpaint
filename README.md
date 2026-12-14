@@ -25,7 +25,7 @@ Restart ComfyUI, refresh the browser and search for `Red'sMiniMaxOutpaint`. Down
 | vae | minimax_h3_video_vae_fp16.safetensors |
 | vae_approx | taeh3.safetensors (optional preview decoder) |
 
-Check the selected files manually if the names differ. The base LoRA applies in both sampling modes. Turbo loads an additional LoRA. The defaults are 12 steps with Turbo and 30 without, BasicGuider, euler_ancestral, simple, denoise 1, seed 2 and reference_width 984.
+Check the selected files manually if the names differ. The base LoRA applies in both sampling modes. Turbo loads an additional LoRA. The defaults are 12 steps with Turbo and 30 without, BasicGuider, euler_ancestral, simple, denoise 1 and seed 2.
 
 Connect `custom_sampler` to override the sampler selection. Connect `custom_sigmas` to override the scheduler, step counts and denoise strength.
 
@@ -57,7 +57,7 @@ Qwen and H3 both receive the pictures. The node fits each picture to the output 
 
 ## H3 token budget
 
-In Advanced, find the `token_budget` slider directly below `reference_width`. It starts at 20,000 and increases in increments of 1,000. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
+In Advanced, find the `token_budget` slider directly above `text_encoder`. It starts at 20,000 and increases in increments of 1,000. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
 
 | ComfyUI backend | Slider maximum |
 |---|---:|
@@ -69,7 +69,7 @@ The node checks both Triton kernels for the changes in [SageAttention #387](http
 
 At run time, the node reserves tokens for the output video and audio, prompt, media labels and reference pictures. Each 32 × 32 cell of the video reference costs one token per latent time slice and one per Qwen frame pair. If the remaining budget is too small, the node scales both reference dimensions by the square root of the available area fraction, then rounds to the H3 grid and reduces the dimensions further if needed.
 
-Only the conditioning video shrinks. The source canvas, output dimensions, duration, feather settings and reference images stay unchanged. A smaller reference may lose fine details. Raising the budget cannot enlarge the reference beyond the initial size selected using `reference_width` and H3 canvas rules.
+Only the conditioning video shrinks. The source canvas, output dimensions, duration, feather settings and reference images stay unchanged. A smaller reference may lose fine details. The node derives the reference directly from the full canvas using H3 sizing rules. The token budget is the only manual size control for the video reference. Older workflows keep their saved token budget or use 85,000 if none was saved.
 
 The console logs the chosen dimensions and packed token count under `H3 reference`. The node stops before sampling if even a 32 × 32 reference cannot fit or the encoded sequence exceeds the budget.
 

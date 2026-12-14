@@ -299,22 +299,28 @@ function editor(node, data) {
     resize.observe(canvas);
     mountPreview(node);
     const budget = widget("token_budget");
-    const reference = widget("reference_width");
-    if (budget && reference) {
+    const encoder = widget("text_encoder");
+    if (budget && encoder) {
         node.widgets.splice(node.widgets.indexOf(budget), 1);
-        const position = node.widgets.indexOf(reference) + 1;
+        const position = node.widgets.indexOf(encoder);
         node.widgets.splice(position, 0, budget);
         const opts = data.input.optional.token_budget[1];
-        // LiteGraph restores widgets by position. Older graphs have the text
-        // encoder here and either no budget or a budget after the live player.
+        // The old width (32..8192) occupied the new budget slot. Some
+        // workflows also stored a budget after the width or after H3 LIVE.
         const configure = node.configure;
         node.configure = function(info, ...args) {
             const values = info?.widgets_values;
-            if (Array.isArray(values) && typeof values[position] === "string") {
+            const width = values?.[position];
+            if (Array.isArray(values) && typeof width === "number" && width >= 32 && width <= 8192) {
                 const migrated = values.slice();
-                const saved = typeof migrated.at(-1) === "number" && migrated.at(-1) >= opts.min
-                    ? migrated.pop() : opts.default;
-                migrated.splice(position, 0, Math.min(saved, opts.max));
+                migrated.splice(position, 1);
+                if (typeof migrated[position] !== "number") {
+                    const trailing = migrated.at(-1);
+                    const saved = typeof trailing === "number" && trailing >= opts.min
+                        ? migrated.pop() : opts.default;
+                    migrated.splice(position, 0, saved);
+                }
+                migrated[position] = Math.min(migrated[position], opts.max);
                 info = {...info, widgets_values: migrated};
             }
             return configure.call(this, info, ...args);

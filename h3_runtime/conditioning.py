@@ -10,7 +10,7 @@ import node_helpers
 from .core import (CANVAS_MULTIPLE, FPS, adapt_canvas, align_frame_count_down,
                    empty_av_latent, resize_image, video_latent_t)
 from .prompt_tags import prepare_prompt
-from .reframe import conditioning_inputs, bind_reframe_latent
+from .reframe import bind_reframe_latent
 from .budget import DEFAULT_BUDGET, budget_info
 
 
@@ -32,7 +32,7 @@ def fit_reference(w, h, fixed, per_cell, budget=DEFAULT_BUDGET):
     return 32 * x, 32 * y
 
 
-def condition(plate, clip, video_vae, prompt, reference_width, images=(), budget=DEFAULT_BUDGET):
+def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET):
     ceiling, backend = budget_info()
     if not 20_000 <= budget <= ceiling:
         raise ValueError(f"Token budget {budget} outside 20000–{ceiling}. {backend}")
@@ -53,7 +53,7 @@ def condition(plate, clip, video_vae, prompt, reference_width, images=(), budget
         refs.append({"kind": "image", "latent_h": th // 16, "latent_w": tw // 16,
                      "latent": video_vae.encode(picture)})
     native, frame_count = empty_av_latent(width, height, plate.model_frames)
-    frames = conditioning_inputs(plate, reference_width)
+    frames = plate.model_plate
     source_height, source_width = frames.shape[1:3]
     w, h = adapt_canvas(source_width, source_height)
     if source_width * source_height < w * h:

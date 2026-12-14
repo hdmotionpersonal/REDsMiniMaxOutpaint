@@ -23,6 +23,7 @@ spec.loader.exec_module(mod)
 from reds.h3_runtime.reframe import cell_noise_mask
 node = mod.RedsOutpaint()
 schema = node.INPUT_TYPES()
+assert all("reference_width" not in schema[group] for group in ("required","optional"))
 for spec in [*schema["required"].values(), *schema["optional"].values()]:
     assert spec[1]["tooltip"]
 assert schema["optional"]["token_budget"][1]["default"] == 85000
@@ -106,7 +107,7 @@ for n in range(4):
     clip.encode_from_tokens_scheduled.return_value = [[torch.zeros(1,20,8),{}]]
     vae.encode.side_effect = lambda x: torch.zeros(1,24,1,x.shape[1]//16,x.shape[2]//16)
     with patch.object(conditioning,"bind_reframe_latent",return_value=None):
-        pos,_ = conditioning.condition(plate,clip,vae,prompt,984,pictures)
+        pos,_ = conditioning.condition(plate,clip,vae,prompt,pictures)
     items = clip.tokenize.call_args.kwargs["minimax_ref_items"]
     blocks = pos[0][1]["minimax_refs"]
     assert [v["type"] for v in items] == [v["kind"] for v in blocks] == ["image"]*n+["video"]
