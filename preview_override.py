@@ -236,7 +236,12 @@ def _cuda_frames(entry, fps, x, device, poster):
     # A private pool releases its own blocks without flushing sampler allocations.
     private = (hasattr(torch.cuda, "use_mem_pool") and
                torch.cuda.get_allocator_backend() == "native")
-    with torch.cuda.device(device), (torch.cuda.use_mem_pool(torch.cuda.MemPool()) if private else nullcontext()):
+    # The snapshot is already on the CPU. This stream shares no tensors with
+    # the sampler, so frame readback need not wait for its queued kernels.
+    stream = torch.cuda.Stream(device=device, priority=-1)
+    with torch.cuda.device(device), torch.cuda.stream(stream), (
+        torch.cuda.use_mem_pool(torch.cuda.MemPool()) if private else nullcontext()
+    ):
         decoder = TinyVAEDecoder(load_file(entry["weights"], device="cpu"),
                                  device=device, dtype=torch.float16)
         try:
