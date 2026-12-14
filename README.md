@@ -57,7 +57,7 @@ Qwen and H3 both receive the pictures. The node fits each picture to the output 
 
 ## H3 token budget
 
-In Advanced, `token_budget` starts at 20,000 and increases in increments of 1,000. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
+In Advanced, find the `token_budget` slider directly below `reference_width`. It starts at 20,000 and increases in increments of 1,000. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
 
 | ComfyUI backend | Slider maximum |
 |---|---:|

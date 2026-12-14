@@ -298,12 +298,27 @@ function editor(node, data) {
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     mountPreview(node);
-    // Preserve the original h3_live placeholder in serialized workflows.
     const budget = widget("token_budget");
-    if (budget) {
+    const reference = widget("reference_width");
+    if (budget && reference) {
         node.widgets.splice(node.widgets.indexOf(budget), 1);
-        node.widgets.push(budget);
+        const position = node.widgets.indexOf(reference) + 1;
+        node.widgets.splice(position, 0, budget);
         const opts = data.input.optional.token_budget[1];
+        // LiteGraph restores widgets by position. Older graphs have the text
+        // encoder here and either no budget or a budget after the live player.
+        const configure = node.configure;
+        node.configure = function(info, ...args) {
+            const values = info?.widgets_values;
+            if (Array.isArray(values) && typeof values[position] === "string") {
+                const migrated = values.slice();
+                const saved = typeof migrated.at(-1) === "number" && migrated.at(-1) >= opts.min
+                    ? migrated.pop() : opts.default;
+                migrated.splice(position, 0, Math.min(saved, opts.max));
+                info = {...info, widgets_values: migrated};
+            }
+            return configure.call(this, info, ...args);
+        };
         const configuredBudget = node.onConfigure;
         node.onConfigure = function(...args) {
             configuredBudget?.apply(this,args);
