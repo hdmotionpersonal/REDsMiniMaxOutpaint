@@ -37,11 +37,11 @@ Connect `custom_sampler` to override the sampler selection. Connect `custom_sigm
 
 1. Click **Load Video** and choose an MP4, MOV, MKV, WebM, AVI or M4V clip. ComfyUI uploads it to `input/reds_outpaint` and stores the path in `source_file`. Codec support depends on OpenCV and PyAV.
 2. The first frame appears automatically. Scrub through the source without running the graph. The counter shows the frame number, total frames and fps. The editor requests thumbnails on demand. Sampling uses the original frames.
-3. Drag the turquoise edges or corners, or enter `left`, `right`, `top` and `bottom` in pixels. **Reset** clears all margins. **Snap 32** extends the right and bottom margins to align both dimensions. An orange outline means the dimensions need adjustment or the canvas has no extension.
+3. Drag the turquoise edges or corners, or enter `left`, `right`, `top` and `bottom` in pixels. Loading a clip automatically extends the right and bottom margins as needed for a 32 px grid. Numeric edits and edge drags snap the final dimensions to that grid. **Reset** keeps only the minimum required padding. **Snap 32** reapplies alignment. An orange outline means the dimensions need adjustment or the canvas has no extension.
 4. Set `feather_px` and `feather_strength` (0–100%). A width of 64 px at 50% extends 32 px into the source along expanded edges. Zero turns off the transition.
 5. Connect the outputs, check the models and prompt, then click **Run**.
 
-Scroll over the canvas to zoom from 20% to 1600% around the pointer. Drag inside the frame or use the middle mouse button to pan. Double-click or press the percentage button to fit the canvas. Zoom and pan leave the margins unchanged.
+Scroll over the canvas to zoom from 20% to 1600% around the pointer. Drag the video within the padded canvas to reposition it in single pixels. **Center H** and **Center V** center each axis independently. For an odd gap the extra pixel goes on the left or top. Middle-drag to pan. Double-click or press the percentage button to fit the canvas. Zoom and pan leave the margins unchanged.
 
 ## Reference images
 

@@ -52,16 +52,18 @@ function editor(node, data) {
     root.innerHTML = `<div style="display:flex;padding:3px;background:#0b0f14;border-radius:7px;gap:3px">
         <button data-mode="Simple">Simple</button><button data-mode="Advanced">Advanced</button></div>
         <div class="reds-tools" style="display:flex;align-items:center;gap:6px">
-        <button>Load Video</button><span style="flex:1"></span>
+        <button>Load Video</button><div style="flex:1"></div>
+        <button title="Center the video horizontally">Center H</button>
+        <button title="Center the video vertically">Center V</button>
         <button title="Extend right and bottom to multiples of 32">Snap 32</button>
         <button>Reset</button><button title="Fit canvas">100%</button></div>
         <canvas style="width:100%;height:230px;touch-action:none"></canvas>
-        <div style="display:flex;gap:8px;align-items:center"><input type="range" min="0" max="0" value="0" style="flex:1;accent-color:#65e5d1"><output>—</output></div>`;
+        <div style="display:flex;gap:8px;align-items:center"><input type="range" min="0" max="0" value="0" style="flex:1;accent-color:#65e5d1"><span></span><output>—</output></div>`;
     for (const button of root.querySelectorAll("button")) {
-        button.style.cssText = "background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 11px;font:600 12px system-ui;cursor:pointer;white-space:nowrap";
+        button.style.cssText = "background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 8px;font:600 12px system-ui;cursor:pointer;white-space:nowrap";
         if (button.dataset.mode) button.style.flex = "1";
     }
-    const [load, snap, reset, fit] = root.querySelectorAll(".reds-tools button");
+    const [load, centerH, centerV, snap, reset, fit] = root.querySelectorAll(".reds-tools button");
     const canvas = root.querySelector("canvas"), ctx = canvas.getContext("2d");
     const slider = root.querySelector("input"), count = root.querySelector("output");
     const status = root.querySelector("span");
@@ -70,9 +72,9 @@ function editor(node, data) {
     const get = name => Number(widget(name)?.value || 0);
     load.title = "Choose a 24 fps clip. The original soundtrack is available on the audio output.";
     snap.title = "Extend the right and bottom margins until both dimensions are multiples of 32.";
-    reset.title = "Clear all four margins and keep the video and prompt.";
+    reset.title = "Keep only the minimum padding needed for the 32 px grid.";
     fit.title = "Fit the canvas to the editor and reset the pan position.";
-    canvas.title = "Drag edges or corners to expand. Scroll to zoom, drag inside to pan, or double-click to fit.";
+    canvas.title = "Drag edges or corners to expand. Scroll to zoom, drag the video to move it, middle-drag to pan, or double-click to fit.";
     slider.title = "Scrub the source video to check the margins on other frames.";
     root.querySelector('[data-mode="Simple"]').title = "Show essential controls. Advanced settings stay active.";
     root.querySelector('[data-mode="Advanced"]').title = "Show the token budget, models, sampling, memory and preview settings.";
@@ -91,14 +93,14 @@ function editor(node, data) {
     };
     const sides = ["left","right","top","bottom"];
     let meta, image, serial = 0, drag, box, request;
-    let zoom = 1, offsetX = 0, offsetY = 0, pan;
+    let zoom = 1, offsetX = 0, offsetY = 0, pan, move;
     function fitView() { zoom = 1; offsetX = offsetY = 0; draw(); }
     fit.onclick = fitView;
     canvas.ondblclick = fitView;
     canvas.addEventListener("wheel", e => {
         e.preventDefault();
         e.stopPropagation();
-        if (!meta || drag || pan) return;
+        if (!meta || drag || pan || move) return;
         const [x,y] = point(e);
         const next = Math.min(16,Math.max(.2,zoom*Math.exp(-e.deltaY*(e.deltaMode ? .04 : .0015))));
         const ratio = next/zoom;
@@ -108,12 +110,40 @@ function editor(node, data) {
         draw();
     },{passive:false});
     const clamp = v => Math.max(0, Math.min(8192, Math.round(v)));
-    function put(name, value) {
-        const w = widget(name);
-        w.value = clamp(value);
-        w.callback?.(w.value);
-        node.setDirtyCanvas(true, true);
+    // Only canvas dimensions are quantized. Offsets remain pixel-accurate.
+    function snapped(i, value) {
+        const base = (i < 2 ? meta.width : meta.height) + get(sides[i ^ 1]);
+        const first = (32 - base % 32) % 32;
+        const last = first + 32 * Math.floor((8192 - first) / 32);
+        return Math.min(last, Math.max(first, first + 32 * Math.round((value - first) / 32)));
     }
+    function update(values) {
+        for (const [i, value] of values.entries()) widget(sides[i]).value = value;
+        node.setDirtyCanvas(true, true);
+        draw();
+    }
+    function align(clear = false) {
+        const v = sides.map(k => clear ? 0 : clamp(get(k)));
+        if (meta) for (const [i,size] of [[0,meta.width],[2,meta.height]]) {
+            const sum = v[i] + v[i+1];
+            const limit = Math.floor((size + 16384) / 32) * 32;
+            const total = Math.min(limit, Math.ceil((size + sum) / 32) * 32) - size;
+            v[i] = Math.max(v[i], total - 8192);
+            v[i+1] = total - v[i];
+        }
+        update(v);
+    }
+    function position(left, top) {
+        const v = sides.map(get);
+        for (const [i,pos] of [[0,left],[2,top]]) {
+            const total = v[i] + v[i+1];
+            v[i] = Math.max(total - 8192, Math.min(total, clamp(pos)));
+            v[i+1] = total - v[i];
+        }
+        update(v);
+    }
+    centerH.onclick = () => position((get("left")+get("right"))/2, get("top"));
+    centerV.onclick = () => position(get("left"), (get("top")+get("bottom"))/2);
     function draw() {
         const width = canvas.clientWidth || 460, height = 230;
         canvas.width = width * 2;
@@ -139,7 +169,7 @@ function editor(node, data) {
         const valid = !(W%32 || H%32) && W*H>w*h;
         const color = valid ? "#65e5d1" : "#ffad69";
         const f = Math.floor(get("feather_px")*get("feather_strength")/100 + .5);
-        status.textContent = W+" × "+H+"  ·  "+f+" px"+(valid ? "" : "  ·  Snap");
+        status.textContent = W+" × "+H+"  ·  "+f+" px"+(valid ? "" : "  ·  Add padding");
         status.style.color = color;
         ctx.fillStyle = "#16434a";
         ctx.fillRect(L,T,W*s,H*s);
@@ -172,44 +202,47 @@ function editor(node, data) {
         return [Math.abs(x-L)<10?"left":Math.abs(x-R)<10?"right":null,
                 Math.abs(y-T)<10?"top":Math.abs(y-B)<10?"bottom":null].filter(Boolean);
     }
+    function movable(x,y) {
+        return box && x >= box.x && x <= box.x + meta.width * box.scale &&
+            y >= box.y && y <= box.y + meta.height * box.scale && sides.some(get);
+    }
     canvas.onpointerdown = e => {
-        const edges = hit(...point(e));
-        if (!box) return;
-        if (e.button === 1 || !edges.length) {
-            const [x,y] = point(e);
-            pan = [x-offsetX,y-offsetY];
-        } else drag = {...box, edges};
+        if (!box || e.button > 1) return;
+        const [x,y] = point(e), edges = hit(x,y);
+        if (e.button === 0 && edges.length) drag = {...box, edges};
+        else if (e.button === 0 && movable(x,y))
+            move = {x,y,scale:box.scale,left:get("left"),top:get("top")};
+        else pan = [x-offsetX,y-offsetY];
         canvas.setPointerCapture(e.pointerId);
         e.preventDefault();
     };
     canvas.onpointermove = e => {
         const [x,y] = point(e);
+        if (move) {
+            canvas.style.cursor = "grabbing";
+            position(move.left+(x-move.x)/move.scale, move.top+(y-move.y)/move.scale);
+            return;
+        }
         if (pan) {
             offsetX = x-pan[0]; offsetY = y-pan[1];
             canvas.style.cursor = "grabbing"; draw(); return;
         }
         const edges = drag?.edges ?? hit(x,y);
         canvas.style.cursor = edges.length===2 ? (["lefttop","rightbottom"].includes(edges.join(""))?"nwse-resize":"nesw-resize")
-            : edges.length ? (sides.indexOf(edges[0])<2?"ew-resize":"ns-resize") : "default";
+            : edges.length ? (sides.indexOf(edges[0])<2?"ew-resize":"ns-resize") : movable(x,y) ? "grab" : "default";
         if (!drag) return;
         const dx = (x-drag.x)/drag.scale, dy = (y-drag.y)/drag.scale;
         const values = [-dx,dx-meta.width,-dy,dy-meta.height];
+        const next = sides.map(get);
         for (const edge of edges) {
             const i = sides.indexOf(edge);
-            const base = (i<2 ? meta.width : meta.height) + get(sides[i^1]);
-            const min = (32-base%32)%32;
-            put(edge,Math.max(min,Math.round((base+values[i])/32)*32-base));
+            next[i] = snapped(i,values[i]);
         }
-        draw();
+        update(next);
     };
-    canvas.onlostpointercapture = () => { drag = pan = null; draw(); };
-    snap.onclick = () => {
-        if (!meta) return;
-        for (const [a,b,size] of [["left","right",meta.width],["top","bottom",meta.height]])
-            put(b,get(b)+(32-(size+get(a)+get(b))%32)%32);
-        draw();
-    };
-    reset.onclick = () => { sides.forEach(k => put(k,0)); draw(); };
+    canvas.onlostpointercapture = () => { drag = pan = move = null; draw(); };
+    snap.onclick = () => align();
+    reset.onclick = () => align(true);
     const source = widget("source_file");
     const picker = document.createElement("input");
     picker.type = "file";
@@ -231,7 +264,9 @@ function editor(node, data) {
             image?.close();
             image = bitmap;
             const value = key => Number(response.headers.get("X-"+key));
+            const initial = !meta;
             meta = {width:value("Width"),height:value("Height"),frames:value("Frames"),fps:value("Fps")};
+            if (initial) align();
             slider.max = meta.frames-1;
             slider.disabled = meta.frames < 2;
             count.textContent = (index+1)+" / "+meta.frames+" · "+Number(meta.fps.toFixed(3))+" fps";
@@ -244,6 +279,7 @@ function editor(node, data) {
     function refresh() {
         ++serial;
         clearTimeout(request);
+        drag = pan = move = null;
         image?.close(); image = null; meta = null; box = null;
         slider.value = 0; slider.disabled = true;
         status.textContent = "";
@@ -288,7 +324,16 @@ function editor(node, data) {
     node.onConfigure = function(...args) { configured?.apply(this,args); refresh(); };
     for (const key of [...sides,"feather_px","feather_strength"]) {
         const w = widget(key), old = w.callback;
-        w.callback = function(...args) { old?.apply(this,args); draw(); };
+        const i = sides.indexOf(key);
+        if (i >= 0) Object.assign(w.options, {step:320, step2:32});
+        w.callback = function(...args) {
+            if (meta && i >= 0) {
+                w.value = snapped(i, clamp(get(key)));
+                args[0] = w.value;
+            }
+            old?.apply(this,args);
+            draw();
+        };
     }
     root.onpointerdown = e => e.stopPropagation();
     const dom = node.addDOMWidget("outpaint_editor","reds_canvas",root,{serialize:false,hideOnZoom:false});
