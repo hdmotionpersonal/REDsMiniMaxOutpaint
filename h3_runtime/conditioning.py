@@ -6,6 +6,7 @@ import logging
 import math
 
 import node_helpers
+from comfy.text_encoders.qwen_vl import smart_resize
 
 from .core import (CANVAS_MULTIPLE, FPS, adapt_canvas, align_frame_count_down,
                    empty_av_latent, resize_image, video_latent_t)
@@ -32,10 +33,32 @@ def fit_reference(w, h, fixed, per_cell, budget=DEFAULT_BUDGET):
     return 32 * x, 32 * y
 
 
+def video_cost(w, h, latent_t, pairs):
+    # Match ComfyUI minimax.process_video_block, including Qwen's minimum area.
+    qh, qw = smart_resize(h, w, 32, 3136, 12845056)
+    return latent_t * (w * h // 1024) + pairs * (qw * qh // 1024)
+
+
+def plan_reference(w, h, fixed, latent_t, pairs, requested, ceiling):
+    minimum = video_cost(32, 32, latent_t, pairs)
+    if fixed + minimum > ceiling:
+        raise ValueError(f"H3 output and fixed inputs need {fixed} tokens plus at least {minimum} "
+                         f"for the video reference. Backend limit: {ceiling}. Reduce canvas size or duration.")
+    allowance = min(max(requested, minimum), ceiling - fixed)
+    per_cell = latent_t + pairs
+    capacity = allowance // per_cell
+    while capacity:
+        x, y = fit_reference(w, h, 0, per_cell, capacity * per_cell)
+        if video_cost(x, y, latent_t, pairs) <= allowance:
+            return x, y, allowance
+        capacity = x * y // 1024 - 1
+    raise AssertionError("Minimum reference must fit")
+
+
 def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET):
     ceiling, backend = budget_info()
-    if not 20_000 <= budget <= ceiling:
-        raise ValueError(f"Token budget {budget} outside 20000–{ceiling}. {backend}")
+    if not 1 <= budget <= ceiling:
+        raise ValueError(f"Token budget {budget} outside 1–{ceiling}. {backend}")
     _, height, width, _ = plate.shape
     text, _ = prepare_prompt(prompt, {"pictures": len(images), "videos": 1, "audios": 0},
                              source_audio_ordinal=0, prompt_primary_audio_ordinal=0, strict=True)
@@ -74,7 +97,10 @@ def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET):
     raw = len(next(iter(probe.values()))[0]) - pairs - len(images)
     picture_cells = sum(r["latent_h"] * r["latent_w"] // 4 for r in refs)
     fixed = target + raw + 2 * picture_cells
-    w, h = fit_reference(w, h, fixed, video_latent_t(count) + pairs, budget)
+    latent_t = video_latent_t(count)
+    w, h, allowance = plan_reference(w, h, fixed, latent_t, pairs, budget, ceiling)
+    logging.info("H3 reference plan %dx%d: requested %d, allowed %d, minimum %d, fixed %d, backend limit %d",
+                 w, h, budget, allowance, video_cost(32, 32, latent_t, pairs), fixed, ceiling)
     del probe
     frames = resize_image(frames[:count], w, h)
     encoded = video_vae.encode(frames)
@@ -86,8 +112,12 @@ def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET):
         clip.encode_from_tokens_scheduled(tokens), {"minimax_refs": refs})
     actual = (target + max(cond.shape[1] for cond, _ in positive)
               + picture_cells + encoded.shape[2] * (h // 32) * (w // 32))
-    logging.info("H3 reference %dx%d, packed tokens %d/%d", w, h, actual, budget)
-    if actual > budget:
-        raise ValueError(f"H3 encoded sequence has {actual} tokens, exceeding limit {budget}.")
+    used = video_cost(w, h, encoded.shape[2], pairs)
+    logging.info("H3 reference %dx%d, video tokens %d/%d, packed tokens %d/%d",
+                 w, h, used, allowance, actual, ceiling)
+    if used > allowance:
+        raise ValueError(f"H3 video reference requires {used} tokens, exceeding allowance {allowance}.")
+    if actual > ceiling:
+        raise ValueError(f"H3 encoded sequence has {actual} tokens, exceeding backend limit {ceiling}.")
     del frames, items, tokens, item
     return positive, bind_reframe_latent(plate, native, video_vae)

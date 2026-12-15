@@ -57,7 +57,7 @@ Qwen and H3 both receive the pictures. The node fits each picture to the output 
 
 ## H3 token budget
 
-In Advanced, find the `token_budget` slider directly above `text_encoder`. It starts at 20,000 and increases in increments of 1,000. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
+In Advanced, find the `token_budget` slider directly above `text_encoder`. It controls the conditioning video alone, from 1 token in increments of 1. The default is 85,000. Saved values now apply to the reference alone, so older workflows may use more memory. Hover over the slider to check the SageAttention status and current upper bound.
 
 | ComfyUI backend | Slider maximum |
 |---|---:|
@@ -67,11 +67,11 @@ In Advanced, find the `token_budget` slider directly above `text_encoder`. It st
 
 The node checks both Triton kernels for the changes in [SageAttention #387](https://github.com/thu-ml/SageAttention/pull/387). Restart ComfyUI after upgrading the package. The CUDA V path has a [separate overflow risk](https://github.com/kijai/ComfyUI-KJNodes/pull/748). These limits do not guarantee enough VRAM. When loading a workflow on a system with a lower maximum, the editor caps the saved value.
 
-At run time, the node reserves tokens for the output video and audio, prompt, media labels and reference pictures. Each 32 × 32 cell of the video reference costs one token per latent time slice and one per Qwen frame pair. If the remaining budget is too small, the node scales both reference dimensions by the square root of the available area fraction, then rounds to the H3 grid and reduces the dimensions further if needed.
+The backend caps the entire sequence. At run time, the node reserves tokens for the output video and audio, prompt, media labels and reference pictures. Each 32 × 32 cell of the video reference costs one token per latent time slice and one per Qwen frame pair. The reference gets the smaller of the slider allowance and the remaining backend capacity. Values below one cell round up to one cell. Qwen expands a 32 x 32 input to 64 x 64 internally, so the minimum for 52 latent slices and 8 frame pairs is 84 tokens. If the reference exceeds its allowance, the node scales both reference dimensions by the square root of the available area fraction, then rounds to the H3 grid and reduces the dimensions further if needed.
 
 Only the conditioning video shrinks. The source canvas, output dimensions, duration, feather settings and reference images stay unchanged. A smaller reference may lose fine details. The node derives the reference directly from the full canvas using H3 sizing rules. The token budget is the only manual size control for the video reference. Older workflows keep their saved token budget or use 85,000 if none was saved.
 
-The console logs the chosen dimensions and packed token count under `H3 reference`. The node stops before sampling if even a 32 × 32 reference cannot fit or the encoded sequence exceeds the budget.
+The console logs the chosen dimensions and packed token count under `H3 reference`. The node stops before sampling if even a 32 × 32 reference cannot fit or the encoded sequence exceeds the backend limit. For example, with 96,825 fixed tokens, a 99,000 backend limit and 60 tokens per cell, a square reference fits at 192 x 192 with the default setting, 128 x 128 at 1,000 and 32 x 32 at 1.
 
 ## Outputs
 

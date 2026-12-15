@@ -215,8 +215,8 @@ class RedsOutpaint:
             "suppress_default_preview": ("BOOLEAN", {"default":True}),
         }, "hidden": {"unique_id":"UNIQUE_ID"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",),
             "preview_refine": ("BOOLEAN", {"default": True}),
-            "token_budget": ("INT", {"default": DEFAULT_BUDGET, "min": 20_000, "max": ceiling,
-                                     "step": 1000, "display": "slider"}),
+            "token_budget": ("INT", {"default": DEFAULT_BUDGET, "min": 1, "max": ceiling,
+                                     "step": 1, "display": "slider"}),
             "ref_image_1": ("IMAGE",), "ref_image_2": ("IMAGE",), "ref_image_3": ("IMAGE",),
         }}
 

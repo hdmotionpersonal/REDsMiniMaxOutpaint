@@ -356,16 +356,24 @@ function editor(node, data) {
         const opts = data.input.optional.token_budget[1];
         // The old width (32..8192) occupied the new budget slot. Some
         // workflows also stored a budget after the width or after H3 LIVE.
+        // A small reference budget can have the same value as a legacy width.
+        const serialize = node.onSerialize;
+        node.onSerialize = function(info, ...args) {
+            const result = serialize?.call(this, info, ...args);
+            info.properties ??= {};
+            info.properties.redsReferenceBudget = true;
+            return result;
+        };
         const configure = node.configure;
         node.configure = function(info, ...args) {
             const values = info?.widgets_values;
             const width = values?.[position];
-            if (Array.isArray(values) && typeof width === "number" && width >= 32 && width <= 8192) {
+            if (!info?.properties?.redsReferenceBudget && Array.isArray(values) && typeof width === "number" && width >= 32 && width <= 8192) {
                 const migrated = values.slice();
                 migrated.splice(position, 1);
                 if (typeof migrated[position] !== "number") {
                     const trailing = migrated.at(-1);
-                    const saved = typeof trailing === "number" && trailing >= opts.min
+                    const saved = typeof trailing === "number" && trailing >= 20000
                         ? migrated.pop() : opts.default;
                     migrated.splice(position, 0, saved);
                 }

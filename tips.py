@@ -40,7 +40,7 @@ TIPS = {
     "suppress_default_preview": "Legacy field. H3 LIVE replaces the standard preview when enabled.",
     "custom_sampler": "Connect a SAMPLER to override the built-in sampler selection.",
     "custom_sigmas": "Connect SIGMAS to override the scheduler, denoise strength and both step counts.",
-    "token_budget": "Maximum tokens for the entire H3 sequence. Only the video reference shrinks to fit. Higher values can preserve more detail but use more time and memory. Sampling stops if the smallest reference cannot fit.",
+    "token_budget": "Token allowance for the conditioning video alone. The minimum is one 32 x 32 cell across the clip. The backend also caps the full sequence. Smaller values reduce reference detail and keep output size and duration unchanged.",
 }
 for i in range(1, 4):
     TIPS[f"ref_image_{i}"] = f"Optional image {i}. Uses the first image in a batch. Number <Picture N> tags in socket order, skipping empty inputs."

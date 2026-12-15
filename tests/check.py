@@ -98,6 +98,22 @@ except ValueError:
     pass
 else:
     raise AssertionError("impossible H3 token budget accepted")
+assert schema["optional"]["token_budget"][1]["min"] == 1
+from comfy.text_encoders.minimax import process_video_block
+for requested, size in [(1,32),(60,32),(240,64),(1000,128),(85000,192),(99000,192)]:
+    w,h,limit = conditioning.plan_reference(768,768,96825,52,8,requested,99000)
+    assert (w,h) == (size,size)
+    patches, grid = process_video_block(torch.zeros(2,h,w,3))
+    cost = 52 * (size//32)**2 + 8 * len(patches)//4
+    assert cost == conditioning.video_cost(w,h,52,8) <= limit <= 2175
+    print("velo",requested,w,h,cost,96825+cost)
+assert conditioning.plan_reference(768,384,0,52,8,120,99000) == (32,32,120)
+try:
+    conditioning.plan_reference(768,768,98917,52,8,1,99000)
+except ValueError:
+    pass
+else:
+    raise AssertionError("backend ceiling must hold even at minimum reference size")
 print("PASS H3 video reference budget")
 for n in range(4):
     pictures = [torch.full((2,128,192,3), (i+1)/4) for i in range(n)]
