@@ -383,7 +383,8 @@ def _snapshot(x, shapes, path):
 
 class _PreviewOverrideWrapper:
     def __init__(self, max_resolution, node_id, jpeg_quality, suppress_default, preview_frames=1,
-                 preview_fps=12, tiny_vae="none", source_frames=None, refine=True):
+                 preview_fps=12, tiny_vae="none", source_frames=None, refine=True, window=None):
+        self.window = window
         self.node_id = str(node_id)
         self.fps = preview_fps
         self.settings = dict(budget=preview_frames, refine=refine, limit=max_resolution, quality=jpeg_quality, source_frames=source_frames,
@@ -399,7 +400,7 @@ class _PreviewOverrideWrapper:
         def send(**payload):
             server.send_sync("reds_h3_override",dict(node_id=self.node_id,run=run,**payload),client)
         levels = sigmas.detach().cpu().tolist()
-        send(step=0,total=len(levels)-1,sigmas=levels)
+        send(step=0,total=len(levels)-1,sigmas=levels,window=self.window)
         temp = Path(folder_paths.get_temp_directory()) / "reds_h3_latents"
         out.mkdir(parents=True,exist_ok=True)
         temp.mkdir(parents=True,exist_ok=True)

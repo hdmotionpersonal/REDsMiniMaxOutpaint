@@ -2,6 +2,10 @@
 
 Expand a video canvas in ComfyUI with MiniMax H3 Ref2VA. Load a 24 fps clip, draw the new boundaries and describe what should appear in the extra space. The node builds the masks and returns a video latent, the source audio and the source frame rate.
 
+## 1.1 development preview
+
+The stable release is [v1.0.0](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/tree/v1.0.0). Sliding windows are experimental. Visual seam quality, motion continuity and memory use still need validation on real video.
+
 ## Installation
 
 Use a ComfyUI build with MiniMax H3 support and OpenCV (`cv2`) in the ComfyUI Python environment. The [bundled runtime](THIRD_PARTY.md) includes ReFrame and the Turbo LoRA loader. You can use the node without installing ComfyUI MiniMax H3 Audio T8. The two optional memory optimizations require [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes) with MiniMax Low VRAM Attention and Chunk Feed Forward.
@@ -56,6 +60,21 @@ Example with two references
 > Extend <Video 1> into the missing areas. Use <Picture 1> for the architecture and <Picture 2> for the lighting.
 
 Qwen and H3 both receive the pictures. The node fits each picture to the output pixel area and rounds dimensions to the H3 grid. Extra references can increase VRAM use and sampling time.
+
+## Sliding windows
+
+Enable `sliding_window` in Advanced under memory optimizations. It defaults to off. Use this for clips whose full output latent exceeds the attention limit, or to give the video reference more room per window.
+
+| Control | Default | Effect |
+|---|---:|---|
+| `window_frames` | 124 | Maximum source frames per window. Rounded down to the H3 grid. |
+| `window_overlap` | 39 | Minimum shared frames. Rounded up to the grid and capped to leave 17 new frames. |
+
+The planner uses windows of 17n + 5 frames and advances by whole 17-frame cycles. It can shorten the window to fit fixed inputs and the smallest reference within the backend limit. The reference slider still controls only the conditioning video. Short windows below 124 frames may reduce temporal consistency. The planner spreads the overlap across the clip to avoid a short final window. With the defaults a 175-frame clip uses frames 1–124 and 52–175 if the backend allows 124 frames.
+
+Each window uses the original source and gray padding for conditioning. The next window inherits generated border and feather cells in the first half of the shared latent steps. The inpainting mask locks these cells. The rest of the overlap is sampled again and merged with a cosine fade. The output contains one copy of each latent step. The seed advances by the starting frame offset. H3 LIVE shows the active window and its number. Hover over its title for the source frame range.
+
+The reader scans the clip once to count frames and collect audio, then decodes into a rolling RGB buffer. This uses ComfyUI's internal video iterator. Builds without that iterator fall back to loading the source in full. The full output latent, mask and original audio remain in system memory. Downstream VAE decode still processes the combined clip. Only the end of the full video can require repeated frames for H3 alignment. Trim those after decoding.
 
 ## H3 token budget
 

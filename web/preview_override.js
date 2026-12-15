@@ -1115,12 +1115,17 @@ export function mountPreview(node) {
             const handler = (data) => {
                 try {
                     if (Array.isArray(data.sigmas) && data.sigmas.length > 1) {
+                        headerTitle.textContent = data.window
+                            ? "H3 LIVE · " + data.window[0] + "/" + data.window[1] : "H3 LIVE";
+                        headerTitle.title = data.window
+                            ? "Source frames " + data.window[2] + "–" + data.window[3] : "";
                         cachedSigmas = data.sigmas;
                         cachedDbCurve = Array.isArray(data.db_curve) ? data.db_curve : null;
                         resetHistory();
                         runId = data.run;
                         applySdLegend();
                     }
+                    if (data.run && runId && data.run !== runId) return;
                     if (data.poster) {
                         if (lastCurrentStep === 0 && runId === data.run) {
                             placeholder.remove();

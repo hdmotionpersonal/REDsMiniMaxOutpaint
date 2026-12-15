@@ -1,5 +1,6 @@
 """Red'sMiniMaxOutpaint — ComfyUI node."""
 import asyncio
+import logging
 import sys
 import cv2
 from aiohttp import web
@@ -17,6 +18,8 @@ from .h3_runtime.reframe import prepare_reframe_plate
 from .h3_runtime.conditioning import condition
 from .h3_runtime.budget import DEFAULT_BUDGET, budget_info
 from .tips import TIPS
+from .h3_runtime.windows import Timeline, plan_windows
+from .h3_runtime.window_source import WindowReader, open_source
 from .h3_runtime.h3_lora_compat_advanced import load_minimax_h3_lora_model
 
 
@@ -155,7 +158,7 @@ def optimize(model, p):
     return model
 
 
-def attach_preview(model, uid, p, source_frames):
+def attach_preview(model, uid, p, source_frames, window=None):
     from .preview_override import _PreviewOverrideWrapper
     from comfy.patcher_extension import WrappersMP
     decoder = "taeh3.safetensors" if p["preview_decoder"] == "TAEH3" else "none"
@@ -163,7 +166,7 @@ def attach_preview(model, uid, p, source_frames):
     patched.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, "reds_h3_override",
         _PreviewOverrideWrapper(p["preview_max_resolution"], str(uid), p["preview_jpeg_quality"],
                                 p["suppress_default_preview"], p["preview_frames"], p["preview_fps"],
-                                tiny_vae=decoder, source_frames=source_frames, refine=p.get("preview_refine", True)))
+                                tiny_vae=decoder, source_frames=source_frames, window=window, refine=p.get("preview_refine", True)))
     return patched
 
 
@@ -214,6 +217,9 @@ Preserve the original musical content, if present."""}),
             "chunk_feed_forward": ("BOOLEAN", {"default": "MiniMaxChunkFeedForward" in nodes.NODE_CLASS_MAPPINGS}),
             "ffn_chunks": integer(8,64,1),
             "seq_threshold": ("INT", {"default":4096, "min":256, "max":262144, "step":256}),
+            "sliding_window": ("BOOLEAN", {"default": False}),
+            "window_frames": ("INT", {"default": 124, "min": 39, "max": 515, "step": 17}),
+            "window_overlap": ("INT", {"default": 39, "min": 22, "max": 498, "step": 17}),
             "live_preview": ("BOOLEAN", {"default":True}),
             "preview_decoder": (["TAEH3","Latent RGB"],),
             "preview_frames": integer(12,1024,1),
@@ -242,21 +248,55 @@ Preserve the original musical content, if present."""}),
         return video_path(source_file).stat().st_mtime_ns if source_file else None
 
     def run(self, source_file, unique_id=None, **p):
-        rgb, audio, fps = frames(source_file)
+        with open_source(source_file, video_path(source_file), p.get("sliding_window"), frames) as source:
+            return self._process(*source, unique_id, p)
+
+    def _process(self, rgb, audio, fps, unique_id, p):
         if p["turbo"] and (p["turbo_lora"] == "None" or not p["turbo_strength"]):
             raise ValueError("Choose a Turbo LoRA and nonzero strength or disable Turbo.")
+        clip = nodes.CLIPLoader().load_clip(p["text_encoder"], "minimax")[0]
+        video_vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
+        images = [p[key] for key in ("ref_image_1", "ref_image_2", "ref_image_3")
+                  if p.get(key) is not None]
+        height = rgb.shape[1] + p["top"] + p["bottom"]
+        width = rgb.shape[2] + p["left"] + p["right"]
+        length, starts = plan_windows(len(rgb), width, height, clip, images, p)
+        timeline = Timeline(len(rgb)) if len(starts) > 1 else None
+        picture_cache = {} if timeline is not None else None
+        pipeline = None
+        for index, start in enumerate(starts):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            chunk = rgb.read(start, length) if isinstance(rgb, WindowReader) else rgb[start:start+length]
+            window = None
+            if timeline is not None:
+                window = (index+1, len(starts), start+1, start+len(chunk))
+                logging.info("H3 window %d/%d, source frames %d-%d", *window)
+            positive, latent = self._condition(chunk, fps, clip, video_vae, images, p, picture_cache)
+            if timeline is not None:
+                timeline.anchor(start, latent)
+            else:
+                del clip, video_vae
+            if pipeline is None:
+                pipeline = self._pipeline(p)
+            sampled = self._sample(pipeline, positive, latent, p, unique_id, len(chunk), window, start)
+            if timeline is None:
+                return outputs(sampled, audio, fps)
+            timeline.append(start, sampled)
+            del sampled, positive, latent, chunk
+        return timeline.finish(), audio, float(fps)
+
+    @staticmethod
+    def _condition(rgb, fps, clip, video_vae, images, p, picture_cache):
         padded, hole, alpha, protect = canvas(
             rgb, p["left"], p["right"], p["top"], p["bottom"],
             (p["feather_px"] * p["feather_strength"] + 50) // 100)
         plate = prepare_reframe_plate(padded, hole, fps, alpha, protect)
         del padded, hole, alpha, protect
-        clip = nodes.CLIPLoader().load_clip(p["text_encoder"], "minimax")[0]
-        video_vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
-        images = [p[key] for key in ("ref_image_1", "ref_image_2", "ref_image_3")
-                  if p.get(key) is not None]
-        positive, latent = condition(plate, clip, video_vae, p["prompt"], images,
-                                     p.get("token_budget", DEFAULT_BUDGET))
-        del clip, plate, video_vae
+        return condition(plate, clip, video_vae, p["prompt"], images,
+                         p.get("token_budget", DEFAULT_BUDGET), picture_cache)
+
+    @staticmethod
+    def _pipeline(p):
         model = nodes.UNETLoader().load_unet(p["model"], "default")[0]
         if p["lora"] != "None":
             model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, p["lora"], p["lora_strength"])[0]
@@ -271,10 +311,15 @@ Preserve the original musical content, if present."""}),
         if sampler is None:
             sampler = call("KSamplerSelect", p["sampler"])[0]
         model = optimize(model, p)
+        return model, sampler, sigmas
+
+    @staticmethod
+    def _sample(pipeline, positive, latent, p, unique_id, frame_count, window, start):
+        model, sampler, sigmas = pipeline
         if p["live_preview"]:
-            model = attach_preview(model, unique_id, p, len(rgb))
+            model = attach_preview(model, unique_id, p, frame_count, window)
         guider = call("BasicGuider", model, positive)[0]
-        noise = call("RandomNoise", p["seed"])[0]
+        noise = call("RandomNoise", (p["seed"] + start) % (1 << 64))[0]
         if p["live_preview"]:
             bar = comfy.utils.ProgressBar(len(sigmas)-1)
             def progress(step, x0, x, total):
@@ -285,7 +330,7 @@ Preserve the original musical content, if present."""}),
             sampled = dict(latent, samples=samples.to(comfy.model_management.intermediate_device()))
         else:
             sampled = call("SamplerCustomAdvanced", noise, guider, sampler, sigmas, latent)[0]
-        return outputs(sampled, audio, fps)
+        return sampled
 
 
 NODE_CLASS_MAPPINGS = {NAME: RedsOutpaint}

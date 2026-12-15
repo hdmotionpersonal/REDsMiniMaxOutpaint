@@ -53,6 +53,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         else inactive.add("normal_steps");
         if (value("lora") === "None") inactive.add("lora_strength");
         if (!value("feather_px")) inactive.add("feather_strength");
+        if (!value("sliding_window")) inactive.add("window_frames").add("window_overlap");
         if (!value("low_vram_attention")) inactive.add("head_chunks");
         if (!value("chunk_feed_forward")) inactive.add("ffn_chunks").add("seq_threshold");
         if (linked("custom_sampler")) inactive.add("sampler");
@@ -110,7 +111,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         };
     }
     for (const w of node.widgets) {
-        if (["turbo","live_preview","lora","low_vram_attention","chunk_feed_forward","feather_px"].includes(w.name))
+        if (["turbo","live_preview","sliding_window","lora","low_vram_attention","chunk_feed_forward","feather_px"].includes(w.name))
             observe(w, "callback");
     }
     observe(node, "onConfigure");
@@ -416,6 +417,19 @@ function editor(node, data) {
     resize.observe(canvas);
     mountPreview(node);
     const dividers = groupWidgets(node);
+    // In 1.0 the preview toggle and decoder occupied these two positions.
+    const slot = node.widgets.indexOf(widget("sliding_window"));
+    const configure = node.configure;
+    node.configure = function(info, ...args) {
+        const values = info?.widgets_values;
+        if (slot >= 0 && Array.isArray(values) && typeof values[slot] === "boolean" &&
+            ["TAEH3", "Latent RGB"].includes(values[slot+1])) {
+            const saved = values.slice();
+            saved.splice(slot, 0, false, 124, 39);
+            info = {...info, widgets_values:saved};
+        }
+        return configure.call(this, info, ...args);
+    };
     const budget = widget("token_budget");
     const configuredBudget = node.onConfigure;
     node.onConfigure = function(...args) {
