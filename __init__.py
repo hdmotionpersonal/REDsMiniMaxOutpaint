@@ -183,8 +183,18 @@ class RedsOutpaint:
             "source_file": ("STRING", {"default": ""}),
             "left": integer(0), "right": integer(320),
             "top": integer(0), "bottom": integer(0), "feather_px": integer(32, 512), "feather_strength": integer(100, 100),
-            "prompt": ("STRING", {"multiline": True, "default":
-                "Seamlessly extend <Video 1> into the missing areas. Match perspective, motion, lighting and texture."}),
+            "prompt": ("STRING", {"multiline": True, "default": """subject_definitions:
+<Video 1> is the source video defining the scene, subjects, spatial geometry, visual appearance, camera movement and temporal structure.
+summary:
+Spatial video outpainting. Extend the original camera view beyond the existing frame boundaries, revealing the natural continuation of the same scene throughout the missing areas.
+retention_analysis:
+Preserve the original framing within the expanded canvas, subject identities, proportions, positions, actions, motion timing, camera trajectory, perspective, lighting, colors and visual style of <Video 1>.
+detailed_description:
+The expanded frame reveals previously unseen portions of the same continuous environment. Existing surfaces, structures, contours and partially visible objects extend naturally beyond the original frame boundaries according to their spatial geometry, depth and perspective. Generate new, spatially coherent scene content in the missing areas rather than repeating or mirroring existing image regions. Maintain consistent scale, depth relationships, occlusion, texture detail, lighting and exposure across the entire frame. The newly revealed environment remains temporally stable and follows the original camera movement with physically consistent motion and depth-dependent parallax. All original and extended regions form one seamless, continuous camera view throughout the video.
+overall_soundscape:
+Preserve the original soundscape of <Video 1>.
+non_diegetic_music:
+Preserve the original musical content, if present."""}),
             "model": choice("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
             "lora": choice("loras", "ReFrameVideo-H3-LoRA-v1.safetensors", True),
             "lora_strength": strength(),
