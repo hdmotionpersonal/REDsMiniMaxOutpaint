@@ -31,9 +31,11 @@ Connect `custom_sampler` to override the sampler selection. Connect `custom_sigm
 
 ## Editor
 
-**Simple** opens by default. It includes the video loader, canvas editor, pixel margins, feather width, prompt, seed, Turbo switch, both step counts and H3 LIVE. Connected sampler and SIGMAS sockets stay visible.
+**Simple** opens by default. It includes the video loader, canvas editor, pixel margins, feather width, prompt, seed, Turbo switch, the active step count and H3 LIVE when enabled. Connected sampler and SIGMAS sockets stay visible.
 
 **Advanced** adds the token budget, feather strength, model and LoRA choices, sampling controls, memory optimizations and preview settings. Switching back to Simple keeps these values active. The workflow saves the selected mode. Hover over a control for help.
+
+Thin lines separate canvas and prompt, models and encoders, sampling, optimizations and live preview. Turning off Turbo, Live Preview or a memory optimization hides its dependent controls while keeping their values. A connected custom sampler hides the sampler selector. Custom SIGMAS hide the scheduler, denoise and step count. Enable Live Preview in Advanced to bring the player back in either mode.
 
 1. Click **Load Video** and choose an MP4, MOV, MKV, WebM, AVI or M4V clip. ComfyUI uploads it to `input/reds_outpaint` and stores the path in `source_file`. Codec support depends on OpenCV and PyAV.
 2. The first frame appears automatically. Scrub through the source without running the graph. The counter shows the frame number, total frames and fps. The editor requests thumbnails on demand. Sampling uses the original frames.
@@ -57,7 +59,7 @@ Qwen and H3 both receive the pictures. The node fits each picture to the output 
 
 ## H3 token budget
 
-In Advanced, find the `token_budget` slider directly above `text_encoder`. It controls the conditioning video alone, from 1 token in increments of 1. The default is 85,000. Saved values now apply to the reference alone, so older workflows may use more memory. Hover over the slider to check the SageAttention status and current upper bound.
+In Advanced, find the `token_budget` slider directly above `text_encoder`. It controls the conditioning video alone, from 1 token in increments of 1. The default is 85,000. Hover over the slider to check the SageAttention status and current upper bound.
 
 | ComfyUI backend | Slider maximum |
 |---|---:|
@@ -69,7 +71,7 @@ The node checks both Triton kernels for the changes in [SageAttention #387](http
 
 The backend caps the entire sequence. At run time, the node reserves tokens for the output video and audio, prompt, media labels and reference pictures. Each 32 × 32 cell of the video reference costs one token per latent time slice and one per Qwen frame pair. The reference gets the smaller of the slider allowance and the remaining backend capacity. Values below one cell round up to one cell. Qwen expands a 32 x 32 input to 64 x 64 internally, so the minimum for 52 latent slices and 8 frame pairs is 84 tokens. If the reference exceeds its allowance, the node scales both reference dimensions by the square root of the available area fraction, then rounds to the H3 grid and reduces the dimensions further if needed.
 
-Only the conditioning video shrinks. The source canvas, output dimensions, duration, feather settings and reference images stay unchanged. A smaller reference may lose fine details. The node derives the reference directly from the full canvas using H3 sizing rules. The token budget is the only manual size control for the video reference. Older workflows keep their saved token budget or use 85,000 if none was saved.
+Only the conditioning video shrinks. The source canvas, output dimensions, duration, feather settings and reference images stay unchanged. A smaller reference may lose fine details. The node derives the reference directly from the full canvas using H3 sizing rules. The token budget is the only manual size control for the video reference.
 
 The console logs the chosen dimensions and packed token count under `H3 reference`. The node stops before sampling if even a 32 × 32 reference cannot fit or the encoded sequence exceeds the backend limit. For example, with 96,825 fixed tokens, a 99,000 backend limit and 60 tokens per cell, a square reference fits at 192 x 192 with the default setting, 128 x 128 at 1,000 and 32 x 32 at 1.
 
@@ -81,7 +83,7 @@ The console logs the chosen dimensions and packed token count under `H3 referenc
 | audio | AUDIO | Video Combine audio input. Clips without a soundtrack get 48 kHz stereo silence matching the source duration. |
 | fps | FLOAT | Video Combine frame_rate input. Uses the source frame rate. |
 
-For older graphs, remove Separate AV Latent and connect the decoder directly. Re-add the node if the graph still shows legacy VIDEO or IMAGE source sockets or outdated outputs.
+Recreate the node in workflows saved before the grouped layout. The widget order has changed. Connect the video latent directly to the decoder.
 
 ## H3 LIVE
 

@@ -4,7 +4,35 @@ import { api } from "../../scripts/api.js";
 
 const simpleFields = new Set(["left","right","top","bottom","feather_px","prompt","seed","turbo","turbo_steps","normal_steps","outpaint_editor","h3_live"]);
 
-function setupModes(node, root, setSocketTips) {
+function groupWidgets(node) {
+    const find = name => node.widgets.findIndex(w => w.name === name);
+    // ComfyUI appends optional controls after all required widgets.
+    for (const [name, before] of [["token_budget","text_encoder"], ["preview_refine","preview_fps"]]) {
+        const index = find(name);
+        if (index < 0 || find(before) < 0) continue;
+        const [widget] = node.widgets.splice(index, 1);
+        node.widgets.splice(find(before), 0, widget);
+    }
+    const dividers = new Set();
+    for (const name of ["model", "sampler", "low_vram_attention", "live_preview"]) {
+        const divider = {
+            name: "reds_gap_" + name, type: "reds_gap", value: null,
+            options: {serialize:false}, serialize:false,
+            computeSize: width => [width, 12],
+            draw(ctx, node, width, y) {
+                ctx.save();
+                ctx.fillStyle = "rgba(160,180,184,0.25)";
+                ctx.fillRect(16, y + 6, width - 32, 1);
+                ctx.restore();
+            }
+        };
+        node.widgets.splice(find(name), 0, divider);
+        dividers.add(divider);
+    }
+    return dividers;
+}
+
+function setupModes(node, root, setSocketTips, dividers) {
     const tabs = [...root.querySelectorAll("[data-mode]")];
     const sockets = [["custom_sampler","SAMPLER"],["custom_sigmas","SIGMAS"]];
     node.properties ??= {};
@@ -17,9 +45,31 @@ function setupModes(node, root, setSocketTips) {
             tab.style.background = active ? "#65e5d1" : "transparent";
             tab.style.color = active ? "#102129" : "#bed0d5";
         }
+        const value = name => node.widgets.find(w => w.name === name)?.value;
+        const linked = name => node.inputs.some(i => i.name === name && i.link != null);
+        const turbo = value("turbo"), live = value("live_preview");
+        const inactive = new Set(["source_file","suppress_default_preview","preview_every","preview_fps","audio_vae"]);
+        if (!turbo) inactive.add("turbo_lora").add("turbo_strength").add("turbo_steps");
+        else inactive.add("normal_steps");
+        if (value("lora") === "None") inactive.add("lora_strength");
+        if (!value("feather_px")) inactive.add("feather_strength");
+        if (!value("low_vram_attention")) inactive.add("head_chunks");
+        if (!value("chunk_feed_forward")) inactive.add("ffn_chunks").add("seq_threshold");
+        if (linked("custom_sampler")) inactive.add("sampler");
+        if (linked("custom_sigmas")) inactive.add("scheduler").add("denoise").add("normal_steps").add("turbo_steps");
+        let divider;
         for (const w of node.widgets) {
-            if (["source_file","suppress_default_preview","preview_every","preview_fps","audio_vae"].includes(w.name)) w.hidden = true;
-            else if (!simpleFields.has(w.name)) w.hidden = simple;
+            if (dividers.has(w)) {
+                divider = w;
+                w.hidden = true;
+                continue;
+            }
+            const preview = w.name === "h3_live" || w.name?.startsWith("preview_");
+            w.hidden = inactive.has(w.name) || (simple && !simpleFields.has(w.name)) || (!live && preview);
+            if (!w.hidden && divider) {
+                divider.hidden = false;
+                divider = null;
+            }
         }
         // Older saved graphs may restore only the original socket list.
         for (const name of ["ref_image_1","ref_image_2","ref_image_3"]) {
@@ -35,14 +85,36 @@ function setupModes(node, root, setSocketTips) {
             }
         }
         setSocketTips();
-        node.setSize([Math.max(540,node.size[0]), Math.max(simple ? 1290 : 1910,node.computeSize()[1])]);
+        const rows = node.widgets.filter(w => !w.hidden && !dividers.has(w) &&
+            !["prompt","outpaint_editor","h3_live"].includes(w.name)).length;
+        const gaps = [...dividers].filter(w => !w.hidden).length;
+        const height = 361 + 175 + (live ? 514 : 0) + rows * 24 + gaps * 16 + node.inputs.length * 20 + 28;
+        node.setSize([Math.max(540,node.size[0]), Math.max(height,node.computeSize()[1])]);
         node.setDirtyCanvas(true,true);
         if (user) node.graph?.change();
     }
     for (const tab of tabs) tab.onclick = () => apply(tab.dataset.mode,true);
     const restore = () => apply(node.properties.redsMode);
-    const configured = node.onConfigure;
-    node.onConfigure = function(...args) { configured?.apply(this,args); queueMicrotask(restore); };
+    let pending = false;
+    function schedule() {
+        if (pending) return;
+        pending = true;
+        queueMicrotask(() => { pending = false; restore(); });
+    }
+    function observe(target, method) {
+        const previous = target[method];
+        target[method] = function(...args) {
+            const result = previous?.apply(this,args);
+            schedule();
+            return result;
+        };
+    }
+    for (const w of node.widgets) {
+        if (["turbo","live_preview","lora","low_vram_attention","chunk_feed_forward","feather_px"].includes(w.name))
+            observe(w, "callback");
+    }
+    observe(node, "onConfigure");
+    observe(node, "onConnectionsChange");
     queueMicrotask(restore);
 }
 
@@ -343,65 +415,24 @@ function editor(node, data) {
     const resize = new ResizeObserver(draw);
     resize.observe(canvas);
     mountPreview(node);
+    const dividers = groupWidgets(node);
     const budget = widget("token_budget");
-    const encoder = widget("text_encoder");
-    if (budget && encoder) {
-        node.widgets.splice(node.widgets.indexOf(budget), 1);
-        const position = node.widgets.indexOf(encoder);
-        node.widgets.splice(position, 0, budget);
-        const refine = widget("preview_refine");
-        node.widgets.splice(node.widgets.indexOf(refine), 1);
-        const refinePosition = node.widgets.indexOf(widget("preview_frames")) + 1;
-        node.widgets.splice(refinePosition, 0, refine);
-        const opts = data.input.optional.token_budget[1];
-        // The old width (32..8192) occupied the new budget slot. Some
-        // workflows also stored a budget after the width or after H3 LIVE.
-        // A small reference budget can have the same value as a legacy width.
-        const serialize = node.onSerialize;
-        node.onSerialize = function(info, ...args) {
-            const result = serialize?.call(this, info, ...args);
-            info.properties ??= {};
-            info.properties.redsReferenceBudget = true;
-            return result;
-        };
-        const configure = node.configure;
-        node.configure = function(info, ...args) {
-            const values = info?.widgets_values;
-            const width = values?.[position];
-            if (!info?.properties?.redsReferenceBudget && Array.isArray(values) && typeof width === "number" && width >= 32 && width <= 8192) {
-                const migrated = values.slice();
-                migrated.splice(position, 1);
-                if (typeof migrated[position] !== "number") {
-                    const trailing = migrated.at(-1);
-                    const saved = typeof trailing === "number" && trailing >= 20000
-                        ? migrated.pop() : opts.default;
-                    migrated.splice(position, 0, saved);
-                }
-                migrated[position] = Math.min(migrated[position], opts.max);
-                info = {...info, widgets_values: migrated};
-            }
-            // Older workflows stored the numeric preview FPS immediately after preview_frames.
-            if (Array.isArray(info?.widgets_values) && typeof info.widgets_values[refinePosition] === "number") {
-                const migrated = info.widgets_values.slice();
-                migrated.splice(refinePosition, 0, true);
-                info = {...info, widgets_values: migrated};
-            }
-            return configure.call(this, info, ...args);
-        };
-        const configuredBudget = node.onConfigure;
-        node.onConfigure = function(...args) {
-            configuredBudget?.apply(this,args);
+    const configuredBudget = node.onConfigure;
+    node.onConfigure = function(...args) {
+        configuredBudget?.apply(this,args);
+        if (budget) {
+            const opts = data.input.optional.token_budget[1];
             const value = Number(budget.value);
             budget.value = value >= opts.min ? Math.min(value, opts.max) : opts.default;
-        };
-    }
+        }
+    };
     const removed = node.onRemoved;
     node.onRemoved = function(...args) {
         ++serial; controller?.abort(); clearTimeout(request); image?.close();
         resize.disconnect(); removed?.apply(this,args);
     };
     refresh();
-    setupModes(node,root,setSocketTips);
+    setupModes(node,root,setSocketTips,dividers);
     draw();
 }
 
