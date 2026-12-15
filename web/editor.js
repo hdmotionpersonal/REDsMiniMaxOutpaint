@@ -53,7 +53,13 @@ function setupModes(node, root, setSocketTips, dividers) {
         else inactive.add("normal_steps");
         if (value("lora") === "None") inactive.add("lora_strength");
         if (!value("feather_px")) inactive.add("feather_strength");
-        if (!value("sliding_window")) inactive.add("window_frames").add("window_overlap");
+        if (!value("sliding_window")) {
+            inactive.add("window_frames").add("window_overlap").add("sequential_steps").add("carry_frames").add("fuse_method");
+        } else {
+            if (!value("sequential_steps")) inactive.add("carry_frames");
+            if (!linked("custom_sigmas") && value("sequential_steps") >= value(turbo ? "turbo_steps" : "normal_steps"))
+                inactive.add("fuse_method");
+        }
         if (!value("low_vram_attention")) inactive.add("head_chunks");
         if (!value("chunk_feed_forward")) inactive.add("ffn_chunks").add("seq_threshold");
         if (linked("custom_sampler")) inactive.add("sampler");
@@ -111,7 +117,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         };
     }
     for (const w of node.widgets) {
-        if (["turbo","live_preview","sliding_window","lora","low_vram_attention","chunk_feed_forward","feather_px"].includes(w.name))
+        if (["turbo","live_preview","sliding_window","sequential_steps","turbo_steps","normal_steps","lora","low_vram_attention","chunk_feed_forward","feather_px"].includes(w.name))
             observe(w, "callback");
     }
     observe(node, "onConfigure");
@@ -425,7 +431,12 @@ function editor(node, data) {
         if (slot >= 0 && Array.isArray(values) && typeof values[slot] === "boolean" &&
             ["TAEH3", "Latent RGB"].includes(values[slot+1])) {
             const saved = values.slice();
-            saved.splice(slot, 0, false, 124, 39);
+            saved.splice(slot, 0, false, 124, 39, 4, 22, "pyramid");
+            info = {...info, widgets_values:saved};
+        } else if (slot >= 0 && Array.isArray(values) && typeof values[slot+3] === "boolean" &&
+                   ["TAEH3", "Latent RGB"].includes(values[slot+4])) {
+            const saved = values.slice();
+            saved.splice(slot+3, 0, 4, 22, "pyramid");
             info = {...info, widgets_values:saved};
         }
         return configure.call(this, info, ...args);

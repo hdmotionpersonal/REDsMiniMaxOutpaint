@@ -83,7 +83,7 @@ def probe_video(clip, text, items, frames, count):
     return item, indices, pairs, raw
 
 
-def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET, picture_cache=None):
+def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET, picture_cache=None, window_audio=None):
     ceiling, backend = budget_info()
     if not 1 <= budget <= ceiling:
         raise ValueError(f"Token budget {budget} outside 1–{ceiling}. {backend}")
@@ -115,7 +115,7 @@ def condition(plate, clip, video_vae, prompt, images=(), budget=DEFAULT_BUDGET, 
     if count < 5:
         raise ValueError("H3 reference video requires at least five aligned frames")
     video, audio = native["samples"].unbind()
-    target = video.shape[2] * (width // 32) * (height // 32) + 2 * audio.shape[-1]
+    target = video.shape[2] * (width // 32) * (height // 32) + 2 * (audio.shape[-1] if window_audio is None else window_audio)
     item, indices, pairs, raw = probe_video(clip, text, items, frames, count)
     picture_cells = sum(r["latent_h"] * r["latent_w"] // 4 for r in refs)
     fixed = target + raw + 2 * picture_cells

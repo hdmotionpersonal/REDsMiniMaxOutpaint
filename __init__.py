@@ -18,7 +18,7 @@ from .h3_runtime.reframe import prepare_reframe_plate
 from .h3_runtime.conditioning import condition
 from .h3_runtime.budget import DEFAULT_BUDGET, budget_info
 from .tips import TIPS
-from .h3_runtime.windows import Timeline, plan_windows
+from .h3_runtime.windows import SourceTimeline, audio_length, native_context, plan_windows
 from .h3_runtime.window_source import WindowReader, open_source
 from .h3_runtime.h3_lora_compat_advanced import load_minimax_h3_lora_model
 
@@ -218,8 +218,11 @@ Preserve the original musical content, if present."""}),
             "ffn_chunks": integer(8,64,1),
             "seq_threshold": ("INT", {"default":4096, "min":256, "max":262144, "step":256}),
             "sliding_window": ("BOOLEAN", {"default": False}),
-            "window_frames": ("INT", {"default": 124, "min": 39, "max": 515, "step": 17}),
-            "window_overlap": ("INT", {"default": 39, "min": 22, "max": 498, "step": 17}),
+            "window_frames": ("INT", {"default": 124, "min": 22, "max": 515, "step": 17}),
+            "window_overlap": ("INT", {"default": 39, "min": 5, "max": 498, "step": 17}),
+            "sequential_steps": integer(4,10000),
+            "carry_frames": ("INT", {"default": 22, "min": 5, "max": 515, "step": 17}),
+            "fuse_method": (["pyramid", "relative", "flat", "overlap-linear"],),
             "live_preview": ("BOOLEAN", {"default":True}),
             "preview_decoder": (["TAEH3","Latent RGB"],),
             "preview_frames": integer(12,1024,1),
@@ -261,39 +264,47 @@ Preserve the original musical content, if present."""}),
         height = rgb.shape[1] + p["top"] + p["bottom"]
         width = rgb.shape[2] + p["left"] + p["right"]
         length, starts = plan_windows(len(rgb), width, height, clip, images, p)
-        timeline = Timeline(len(rgb)) if len(starts) > 1 else None
+        timeline = SourceTimeline(len(rgb)) if len(starts) > 1 else None
         picture_cache = {} if timeline is not None else None
-        pipeline = None
+        positive = []
+        # Reserve the longest audio segment for all windows so even one
+        # rounded audio row cannot change the guide resolution at a cut.
+        audio_rows = (max(audio_length(timeline.total, length, start) for start in starts)
+                      if timeline is not None else None)
         for index, start in enumerate(starts):
             comfy.model_management.throw_exception_if_processing_interrupted()
             chunk = rgb.read(start, length) if isinstance(rgb, WindowReader) else rgb[start:start+length]
-            window = None
             if timeline is not None:
-                window = (index+1, len(starts), start+1, start+len(chunk))
-                logging.info("H3 window %d/%d, source frames %d-%d", *window)
-            positive, latent = self._condition(chunk, fps, clip, video_vae, images, p, picture_cache)
+                logging.info("H3 encoding context %d/%d, source frames %d-%d",
+                             index+1, len(starts), start+1, start+len(chunk))
+            cond, latent = self._condition(chunk, fps, clip, video_vae, images, p, picture_cache, audio_rows)
             if timeline is not None:
-                timeline.anchor(start, latent)
-            else:
-                del clip, video_vae
-            if pipeline is None:
-                pipeline = self._pipeline(p)
-            sampled = self._sample(pipeline, positive, latent, p, unique_id, len(chunk), window, start)
-            if timeline is None:
-                return outputs(sampled, audio, fps)
-            timeline.append(start, sampled)
-            del sampled, positive, latent, chunk
-        return timeline.finish(), audio, float(fps)
+                if len(cond) != 1:
+                    raise ValueError("Native H3 windows require one conditioning per source segment.")
+                timeline.append(start, latent)
+                del latent
+            positive.extend(cond)
+            del chunk, cond
+        del clip, video_vae, picture_cache
+        if isinstance(rgb, WindowReader):
+            rgb.buffer = None
+        model, sampler, sigmas = self._pipeline(p)
+        window = None
+        if timeline is not None:
+            latent = timeline.finish()
+            model, window = native_context(model, length, starts, p, len(sigmas)-1)
+        sampled = self._sample((model, sampler, sigmas), positive, latent, p, unique_id, len(rgb), window)
+        return outputs(sampled, audio, fps)
 
     @staticmethod
-    def _condition(rgb, fps, clip, video_vae, images, p, picture_cache):
+    def _condition(rgb, fps, clip, video_vae, images, p, picture_cache, audio_rows):
         padded, hole, alpha, protect = canvas(
             rgb, p["left"], p["right"], p["top"], p["bottom"],
             (p["feather_px"] * p["feather_strength"] + 50) // 100)
         plate = prepare_reframe_plate(padded, hole, fps, alpha, protect)
         del padded, hole, alpha, protect
         return condition(plate, clip, video_vae, p["prompt"], images,
-                         p.get("token_budget", DEFAULT_BUDGET), picture_cache)
+                         p.get("token_budget", DEFAULT_BUDGET), picture_cache, audio_rows)
 
     @staticmethod
     def _pipeline(p):
@@ -314,14 +325,15 @@ Preserve the original musical content, if present."""}),
         return model, sampler, sigmas
 
     @staticmethod
-    def _sample(pipeline, positive, latent, p, unique_id, frame_count, window, start):
+    def _sample(pipeline, positive, latent, p, unique_id, frame_count, window):
         model, sampler, sigmas = pipeline
         if p["live_preview"]:
             model = attach_preview(model, unique_id, p, frame_count, window)
         guider = call("BasicGuider", model, positive)[0]
-        noise = call("RandomNoise", (p["seed"] + start) % (1 << 64))[0]
+        noise = call("RandomNoise", p["seed"])[0]
         if p["live_preview"]:
-            bar = comfy.utils.ProgressBar(len(sigmas)-1)
+            extra = (window[0]-1)*window[1] if window else 0
+            bar = comfy.utils.ProgressBar(len(sigmas)-1 + extra)
             def progress(step, x0, x, total):
                 bar.update_absolute(step+1,total)
             samples = guider.sample(noise.generate_noise(latent), latent["samples"], sampler, sigmas,

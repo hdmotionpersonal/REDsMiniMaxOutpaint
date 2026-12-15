@@ -61,20 +61,25 @@ Example with two references
 
 Qwen and H3 both receive the pictures. The node fits each picture to the output pixel area and rounds dimensions to the H3 grid. Extra references can increase VRAM use and sampling time.
 
-## Sliding windows
+## Native H3 sliding windows
 
-Enable `sliding_window` in Advanced under memory optimizations. It defaults to off. Use this for clips whose full output latent exceeds the attention limit, or to give the video reference more room per window.
+Enable `sliding_window` in Advanced under memory optimizations. This experimental mode requires a ComfyUI version with MiniMax H3 Context Windows, sequential steps and carry frames. The switch defaults to off. A clip that fits a single planned window uses the regular sampling path.
 
 | Control | Default | Effect |
 |---|---:|---|
-| `window_frames` | 124 | Maximum source frames per window. Rounded down to the H3 grid. |
-| `window_overlap` | 39 | Minimum shared frames. Rounded up to the grid and capped to leave 17 new frames. |
+| `window_frames` | 124 | Maximum source frames per context, rounded down to 17n + 5. |
+| `window_overlap` | 39 | Shared frames, rounded up to 17n + 5. Each stride advances at least 17 frames. |
+| `sequential_steps` | 4 | Initial steps sampled window by window. Zero starts directly with joint sampling. |
+| `carry_frames` | 22 | Tail of the preceding window held during sequential sampling. Rounded up to 17n + 5 and limited by the actual overlap. |
+| `fuse_method` | pyramid | Native weighting of overlapping predictions during joint steps. |
 
-The planner uses windows of 17n + 5 frames and advances by whole 17-frame cycles. It can shorten the window to fit fixed inputs and the smallest reference within the backend limit. The reference slider still controls only the conditioning video. Short windows below 124 frames may reduce temporal consistency. The planner spreads the overlap across the clip to avoid a short final window. With the defaults a 175-frame clip uses frames 1–124 and 52–175 if the backend allows 124 frames.
+The native static schedule moves the last window back to cover the end. For 175 frames and a 124-frame window, the two contexts cover frames 1–124 and 52–175. Their actual overlap is 73 frames. The planner can shorten contexts if the canvas, audio, prompt, reference pictures and smallest video guide would exceed the attention limit. Short contexts below 124 frames may reduce temporal consistency.
 
-Each window uses the original source and gray padding for conditioning. The next window inherits generated border and feather cells in the first half of the shared latent steps. The inpainting mask locks these cells. The rest of the overlap is sampled again and merged with a cosine fade. The output contains one copy of each latent step. The seed advances by the starting frame offset. H3 LIVE shows the active window and its number. Hover over its title for the source frame range.
+Each context uses matching source frames with gray padding for both Qwen and the video reference. The planner reserves the largest rounded audio span across the windows. The node checks the packed H3 layout against the backend ceiling for each context. The reference budget applies separately to each guide.
 
-The reader scans the clip once to count frames and collect audio, then decodes into a rolling RGB buffer. This uses ComfyUI's internal video iterator. Builds without that iterator fall back to loading the source in full. The full output latent, mask and original audio remain in system memory. Downstream VAE decode still processes the combined clip. Only the end of the full video can require repeated frames for H3 alignment. Trim those after decoding.
+The node assembles a single source latent before sampling. In the overlap it uses the VAE encode with more context at each position. Native H3 then samples one shared AV timeline with the original outpaint mask and a single initial noise field. FreeNoise is disabled. During the sequential phase H3 carries the previous prediction into the next window. Joint steps fuse predictions at each step. With 12 steps and 4 sequential steps, each window gets 4 initial steps followed by 8 joint steps. Selecting all steps as sequential skips joint fusion. H3 LIVE shows the full timeline, including unprocessed areas, and labels the current window or Joint phase.
+
+The reader scans the clip once for frame count and audio, then decodes into a rolling RGB buffer. Builds without the internal video iterator load the source in full. The complete latent, masks, window conditionings and sampler state still use memory proportional to clip length. The output uses original audio. Trim any repeated end frames after decoding.
 
 ## H3 token budget
 

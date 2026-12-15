@@ -1112,13 +1112,12 @@ export function mountPreview(node) {
                 lastStepMs = null;
             }
 
+            let contexts;
             const handler = (data) => {
                 try {
                     if (Array.isArray(data.sigmas) && data.sigmas.length > 1) {
-                        headerTitle.textContent = data.window
-                            ? "H3 LIVE · " + data.window[0] + "/" + data.window[1] : "H3 LIVE";
-                        headerTitle.title = data.window
-                            ? "Source frames " + data.window[2] + "–" + data.window[3] : "";
+                        contexts = data.window;
+                        headerTitle.textContent = "H3 LIVE";
                         cachedSigmas = data.sigmas;
                         cachedDbCurve = Array.isArray(data.db_curve) ? data.db_curve : null;
                         resetHistory();
@@ -1126,6 +1125,12 @@ export function mountPreview(node) {
                         applySdLegend();
                     }
                     if (data.run && runId && data.run !== runId) return;
+                    if (contexts && data.step > 0 && !data.refinement) {
+                        const [count, warm] = contexts;
+                        headerTitle.textContent = data.step <= count * warm
+                            ? "H3 LIVE · " + Math.ceil(data.step / warm) + "/" + count
+                            : "H3 LIVE · Joint";
+                    }
                     if (data.poster) {
                         if (lastCurrentStep === 0 && runId === data.run) {
                             placeholder.remove();

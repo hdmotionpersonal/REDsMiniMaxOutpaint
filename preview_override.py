@@ -400,6 +400,9 @@ class _PreviewOverrideWrapper:
         def send(**payload):
             server.send_sync("reds_h3_override",dict(node_id=self.node_id,run=run,**payload),client)
         levels = sigmas.detach().cpu().tolist()
+        if self.window:
+            count, warm = self.window
+            levels = levels[:warm] * count + levels[warm:]
         send(step=0,total=len(levels)-1,sigmas=levels,window=self.window)
         temp = Path(folder_paths.get_temp_directory()) / "reds_h3_latents"
         out.mkdir(parents=True,exist_ok=True)
