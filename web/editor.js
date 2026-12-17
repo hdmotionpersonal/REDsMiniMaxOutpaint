@@ -94,11 +94,9 @@ function setupModes(node, root, setSocketTips, dividers) {
             }
         }
         setSocketTips();
-        const rows = node.widgets.filter(w => !w.hidden && !dividers.has(w) &&
-            !["prompt","outpaint_editor","h3_live"].includes(w.name)).length;
-        const gaps = [...dividers].filter(w => !w.hidden).length;
-        const height = 361 + promptHeight + 4 + (live ? 514 : 0) + rows * 24 + gaps * 16 + node.inputs.length * 20 + 28;
-        node.setSize([Math.max(540,node.size[0]), Math.max(height,node.computeSize()[1])]);
+        // LiteGraph counts visible widget rows and standalone sockets once.
+        // node.inputs also contains the sockets attached to widget rows.
+        node.setSize([Math.max(540,node.size[0]), node.computeSize()[1]]);
         node.setDirtyCanvas(true,true);
         if (user) node.graph?.change();
     }
