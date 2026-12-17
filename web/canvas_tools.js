@@ -1,6 +1,5 @@
 const presets = ["Free","1x1","4x3","16x9","21x9","3x4","9x16","9x21"];
 const bound = (x, low, high) => Math.max(low, Math.min(high, Math.round(x)));
-const gcd = (a,b) => b ? gcd(b,a%b) : a;
 const valid = s => /^[1-9]\d{0,3}x[1-9]\d{0,3}$/.test(s);
 
 export function layout(meta, values, crop, ratio, edges = [], placement = [], preset = false) {
@@ -11,15 +10,29 @@ export function layout(meta, values, crop, ratio, edges = [], placement = [], pr
     const high = sizes.map(s => Math.floor((s+16384)/32));
     let cells = wanted.map((n,i) => bound((edges.length ? n : Math.ceil(n/32)*32)/32, low[i], high[i]));
     if (valid(ratio)) {
-        const [a,b] = ratio.split("x").map(Number), d = gcd(a,b);
-        const unit = [a/d,b/d];
-        const min = Math.ceil(Math.max(...low.map((n,i)=>n/unit[i])));
-        const max = Math.floor(Math.min(...high.map((n,i)=>n/unit[i])));
-        if (min > max) return null;
-        const scales = wanted.map((n,i)=>n/(32*unit[i]));
-        const scale = preset ? Math.sqrt(scales[0]*scales[1]) : edges.length === 1 ? scales[edges[0] >> 1] :
-            edges.length ? Math.max(...scales) : Math.ceil(Math.max(...scales));
-        cells = unit.map(n => n * bound(scale,min,max));
+        const [a,b] = ratio.split("x").map(Number);
+        const aspect = a/b;
+        const source = sizes.map(n => Math.ceil(n/32));
+        const fit = preset || (!edges.length && !placement.length &&
+            (wanted.some((n,i) => n < low[i]*32) || margins.every(n => !n)));
+        if (fit) {
+            // Start fresh on preset changes. Keep the limiting source axis.
+            cells = source;
+            const grow = cells[0] < cells[1]*aspect ? 0 : 1;
+            cells[grow] = Math.max(source[grow], Math.round(grow ? cells[0]/aspect : cells[1]*aspect));
+            if (cells.some((n,i) => n > high[i])) return null;
+        } else if (edges.length) {
+            // The edited edge drives the size. Round only its companion axis.
+            const driver = edges.length === 1 ? edges[0] >> 1 :
+                (wanted[0] >= wanted[1]*aspect ? 0 : 1);
+            const other = 1-driver;
+            const factor = driver ? aspect : 1/aspect;
+            const min = Math.max(low[driver], Math.round(low[other]/factor));
+            const max = Math.min(high[driver], Math.round(high[other]/factor));
+            if (min > max) return null;
+            cells[driver] = bound(cells[driver],min,max);
+            cells[other] = bound(cells[driver]*factor,low[other],high[other]);
+        }
     }
     return sizes.flatMap((size,i) => {
         const total = cells[i]*32 - size;
@@ -28,6 +41,7 @@ export function layout(meta, values, crop, ratio, edges = [], placement = [], pr
         const first = 2*i;
         let offset = margins[first];
         if (placement[i] != null) offset = placement[i];
+        else if (preset && valid(ratio)) offset = total/2;
         else if (edges.includes(first)) offset = total - margins[first+1];
         else if (!edges.includes(first+1) && valid(ratio))
             offset += (cells[i]*32-wanted[i])/2;
@@ -90,11 +104,10 @@ export function tools(root,node,buttons,apply,place) {
         menu.append(b);
     }
     function refresh() {
-        const [a,b] = valid(props().redsRatio) ? props().redsRatio.split("x").map(Number) : [1,1];
         for (const w of node.widgets) {
             const i = ["left","right","top","bottom"].indexOf(w.name);
             if (i < 0) continue;
-            const step = 32 * (i < 2 ? a : b) / gcd(a,b);
+            const step = 32;
             Object.assign(w.options, {step:step*10,step2:step});
         }
         const active = !!props().redsCrop;
