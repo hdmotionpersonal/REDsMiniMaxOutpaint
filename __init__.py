@@ -128,9 +128,16 @@ if server is not None:
 def canvas(rgb, left, right, top, bottom, feather):
     n, h, w, _ = rgb.shape
     H, W = h + top + bottom, w + left + right
-    if H % 32 or W % 32 or not any((left, right, top, bottom)):
+    if min(H,W) < 32 or H % 32 or W % 32 or max(left,right,top,bottom) <= 0:
         raise ValueError(f"Add space and align canvas {W} × {H} to 32 px with Snap.")
-    src = rgb.detach().to(device="cpu", dtype=torch.float32)
+    # Signed margins describe the intersection in source coordinates.
+    x0, x1 = max(0,-left), w + min(0,right)
+    y0, y1 = max(0,-top), h + min(0,bottom)
+    if x0 >= x1 or y0 >= y1:
+        raise ValueError("Keep part of the source inside the canvas.")
+    src = rgb[:, y0:y1, x0:x1].detach().to(device="cpu", dtype=torch.float32)
+    h, w = src.shape[1:3]
+    left, right, top, bottom = (max(0,m) for m in (left,right,top,bottom))
     padded = torch.full((n, H, W, 3), 128 / 255, dtype=torch.float32)
     padded[:, top:top+h, left:left+w] = src
     y, x = torch.arange(H)[:, None] - top, torch.arange(W) - left
@@ -184,8 +191,8 @@ class RedsOutpaint:
         ceiling, backend = budget_info()
         schema = {"required": {
             "source_file": ("STRING", {"default": ""}),
-            "left": integer(0), "right": integer(320),
-            "top": integer(0), "bottom": integer(0), "feather_px": integer(32, 512), "feather_strength": integer(100, 100),
+            "left": integer(0, minimum=-8192), "right": integer(320, minimum=-8192),
+            "top": integer(0, minimum=-8192), "bottom": integer(0, minimum=-8192), "feather_px": integer(32, 512), "feather_strength": integer(100, 100),
             "prompt": ("STRING", {"multiline": True, "default": """subject_definitions:
 <Video 1> is the source video defining the scene, subjects, spatial geometry, visual appearance, camera movement and temporal structure.
 summary:
@@ -251,6 +258,22 @@ Preserve the original musical content, if present."""}),
         return video_path(source_file).stat().st_mtime_ns if source_file else None
 
     def run(self, source_file, unique_id=None, **p):
+        margins = [p[k] for k in ("left", "right", "top", "bottom")]
+        if max(margins) <= 0 and min(margins) < 0:
+            # No holes to synthesize. Preserve the native temporal grid.
+            from .h3_runtime.frame_grid import align_frame_count
+            rgb, audio, fps = frames(source_file)
+            left, right, top, bottom = margins
+            n, h, w, _ = rgb.shape
+            width, height = w + left + right, h + top + bottom
+            if min(width, height) < 32 or width % 32 or height % 32:
+                raise ValueError("Crop dimensions must be positive multiples of 32.")
+            visible = rgb[:, -top:h+bottom, -left:w+right]
+            extra = align_frame_count(n) - n
+            if extra:
+                visible = torch.cat((visible, visible[-1:].expand(extra,-1,-1,-1)))
+            vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
+            return {"samples": vae.encode(visible.contiguous())}, audio, float(fps)
         with open_source(source_file, video_path(source_file), p.get("sliding_window"), frames) as source:
             return self._process(*source, unique_id, p)
 

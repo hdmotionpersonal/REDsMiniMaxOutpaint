@@ -2,10 +2,10 @@
 
 TIPS = {
     "source_file": "Path under ComfyUI's input folder. Use Load Video to select a 24 fps clip.",
-    "left": "Pixels to add on the left. The final width must be a multiple of 32.",
-    "right": "Pixels to add on the right. Snap 32 can increase this margin.",
-    "top": "Pixels to add above the frame. The final height must be a multiple of 32.",
-    "bottom": "Pixels to add below the frame. Snap 32 can increase this margin.",
+    "left": "Pixels on the left edge. Enable Crop to trim with negative values. Canvas dimensions snap to 32 px.",
+    "right": "Pixels on the right edge. Enable Crop to trim with negative values. Canvas dimensions snap to 32 px.",
+    "top": "Pixels on the top edge. Enable Crop to trim with negative values. Canvas dimensions snap to 32 px.",
+    "bottom": "Pixels on the bottom edge. Enable Crop to trim with negative values. Canvas dimensions snap to 32 px.",
     "feather_px": "How far the transition extends into the source along expanded edges, in pixels. Set to 0 to disable.",
     "feather_strength": "Percentage of the feather width to use. At 50%, a 100 px band extends 50 px into the source.",
     "prompt": "Describe the extended scene and motion. Use <Video 1> for the clip and <Picture 1>, <Picture 2>, <Picture 3> for images in connection order.",

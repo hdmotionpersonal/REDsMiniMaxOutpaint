@@ -1,3 +1,4 @@
+import { layout, tools } from "./canvas_tools.js";
 import { mountPreview } from "./preview_override.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -132,8 +133,8 @@ function editor(node, data) {
         <button data-mode="Simple">Simple</button><button data-mode="Advanced">Advanced</button></div>
         <div class="reds-tools" style="display:flex;align-items:center;gap:6px">
         <button>Load Video</button><div style="flex:1"></div>
-        <button title="Center the video horizontally">Center H</button>
-        <button title="Center the video vertically">Center V</button>
+        <button></button><button></button>
+        <button></button><button></button>
         <button title="Extend right and bottom to multiples of 32">Snap 32</button>
         <button>Reset</button><button title="Fit canvas">100%</button></div>
         <canvas style="width:100%;height:230px;touch-action:none"></canvas>
@@ -142,7 +143,7 @@ function editor(node, data) {
         button.style.cssText = "background:#65e5d1;color:#102129;border:0;border-radius:5px;padding:5px 8px;font:600 12px system-ui;cursor:pointer;white-space:nowrap";
         if (button.dataset.mode) button.style.flex = "1";
     }
-    const [load, centerH, centerV, snap, reset, fit] = root.querySelectorAll(".reds-tools button");
+    const [load, centerH, centerV, crop, ratio, snap, reset, fit] = root.querySelectorAll(".reds-tools button");
     const canvas = root.querySelector("canvas"), ctx = canvas.getContext("2d");
     const slider = root.querySelector("input"), count = root.querySelector("output");
     const status = root.querySelector("span");
@@ -151,7 +152,7 @@ function editor(node, data) {
     const get = name => Number(widget(name)?.value || 0);
     load.title = "Choose a 24 fps clip. The original soundtrack is available on the audio output.";
     snap.title = "Extend the right and bottom margins until both dimensions are multiples of 32.";
-    reset.title = "Keep only the minimum padding needed for the 32 px grid.";
+    reset.title = "Fit the full video to the smallest canvas for the selected ratio.";
     fit.title = "Fit the canvas to the editor and reset the pan position.";
     canvas.title = "Drag edges or corners to expand. Scroll to zoom, drag the video to move it, middle-drag to pan, or double-click to fit.";
     slider.title = "Scrub the source video to check the margins on other frames.";
@@ -188,41 +189,37 @@ function editor(node, data) {
         zoom = next;
         draw();
     },{passive:false});
-    const clamp = v => Math.max(0, Math.min(8192, Math.round(v)));
-    // Only canvas dimensions are quantized. Offsets remain pixel-accurate.
-    function snapped(i, value) {
-        const base = (i < 2 ? meta.width : meta.height) + get(sides[i ^ 1]);
-        const first = (32 - base % 32) % 32;
-        const last = first + 32 * Math.floor((8192 - first) / 32);
-        return Math.min(last, Math.max(first, first + 32 * Math.round((value - first) / 32)));
-    }
     function update(values) {
+        if (!values) return false;
         for (const [i, value] of values.entries()) widget(sides[i]).value = value;
         node.setDirtyCanvas(true, true);
         draw();
+        return true;
+    }
+    function arrange(values, edges = [], placement = []) {
+        return layout(meta, values, !!node.properties.redsCrop, node.properties.redsRatio, edges, placement);
     }
     function align(clear = false) {
-        const v = sides.map(k => clear ? 0 : clamp(get(k)));
-        if (meta) for (const [i,size] of [[0,meta.width],[2,meta.height]]) {
-            const sum = v[i] + v[i+1];
-            const limit = Math.floor((size + 16384) / 32) * 32;
-            const total = Math.min(limit, Math.ceil((size + sum) / 32) * 32) - size;
-            v[i] = Math.max(v[i], total - 8192);
-            v[i+1] = total - v[i];
-        }
-        update(v);
+        if (!meta) return true;
+        return update(arrange(clear ? [0,0,0,0] : sides.map(get)));
     }
-    function position(left, top) {
-        const v = sides.map(get);
-        for (const [i,pos] of [[0,left],[2,top]]) {
-            const total = v[i] + v[i+1];
-            v[i] = Math.max(total - 8192, Math.min(total, clamp(pos)));
-            v[i+1] = total - v[i];
-        }
-        update(v);
+    function position(left,top) {
+        update(arrange(sides.map(get), [], [left,top]));
     }
-    centerH.onclick = () => position((get("left")+get("right"))/2, get("top"));
-    centerV.onclick = () => position(get("left"), (get("top")+get("bottom"))/2);
+    const controls = tools(root,node,[centerH,centerV,crop,ratio],key=>{
+        if (meta && key === "redsRatio")
+            return update(layout(meta,sides.map(get),!!node.properties.redsCrop,node.properties.redsRatio,[],[],true));
+        if (align()) return true;
+        if (!node.properties.redsCrop && sides.some(k => get(k)<0)) {
+            node.properties.redsRatio = "Free";
+            return align();
+        }
+        return false;
+    }, (axis,n) => {
+        if (!meta) return;
+        const [l,r,t,b] = sides.map(get);
+        position(axis ? l : (l+r)*n, axis ? (t+b)*n : t);
+    });
     function draw() {
         const width = canvas.clientWidth || 460, height = 230;
         canvas.width = width * 2;
@@ -245,18 +242,32 @@ function editor(node, data) {
         const L = x-l*s, R = x+(w+r)*s, T = y-t*s, B = y+(h+b)*s;
         box = {L,R,T,B,x,y,scale:s};
         fit.textContent = Math.round(zoom*100)+"%";
-        const valid = !(W%32 || H%32) && W*H>w*h;
+        const valid = !(W%32 || H%32) && [l,r,t,b].some(Boolean);
         const color = valid ? "#65e5d1" : "#ffad69";
         const f = Math.floor(get("feather_px")*get("feather_strength")/100 + .5);
         status.textContent = W+" × "+H+"  ·  "+f+" px"+(valid ? "" : "  ·  Add padding");
+        if (valid && Math.max(l,r,t,b)<=0) status.textContent = W+" × "+H+" · Crop only";
         status.style.color = color;
         ctx.fillStyle = "#16434a";
         ctx.fillRect(L,T,W*s,H*s);
         if (image) ctx.drawImage(image,x,y,w*s,h*s);
+        if (Math.min(l,r,t,b)<0) {
+            ctx.save();
+            ctx.beginPath(); ctx.rect(x,y,w*s,h*s); ctx.clip();
+            ctx.beginPath(); ctx.rect(x,y,w*s,h*s); ctx.rect(L,T,W*s,H*s); ctx.clip("evenodd");
+            ctx.fillStyle = "#0b0f14a8";
+            ctx.fillRect(0,0,width,height);
+            ctx.strokeStyle = "#ffbd7f88";
+            ctx.beginPath();
+            for (let i=-height;i<width;i+=7) {ctx.moveTo(i,0);ctx.lineTo(i+height,height);}
+            ctx.stroke();
+            ctx.restore();
+        }
         ctx.save();
         ctx.beginPath(); ctx.rect(x,y,w*s,h*s); ctx.clip();
+        ctx.beginPath(); ctx.rect(L,T,W*s,H*s); ctx.clip();
         if (f) for (const [i,margin] of [l,r,t,b].entries()) {
-            if (!margin) continue;
+            if (margin<=0) continue;
             const a = i===1 ? w : 0, c = i===3 ? h : 0;
             const grad = ctx.createLinearGradient(x+a*s,y+c*s,
                 x+(a+[f,-f,0,0][i])*s,y+(c+[0,0,f,-f][i])*s);
@@ -283,12 +294,12 @@ function editor(node, data) {
     }
     function movable(x,y) {
         return box && x >= box.x && x <= box.x + meta.width * box.scale &&
-            y >= box.y && y <= box.y + meta.height * box.scale && sides.some(get);
+            y >= box.y && y <= box.y + meta.height * box.scale && (node.properties.redsCrop || sides.some(get));
     }
     canvas.onpointerdown = e => {
         if (!box || e.button > 1) return;
         const [x,y] = point(e), edges = hit(x,y);
-        if (e.button === 0 && edges.length) drag = {...box, edges};
+        if (e.button === 0 && edges.length) drag = {...box, edges, margins:sides.map(get)};
         else if (e.button === 0 && movable(x,y))
             move = {x,y,scale:box.scale,left:get("left"),top:get("top")};
         else pan = [x-offsetX,y-offsetY];
@@ -312,12 +323,10 @@ function editor(node, data) {
         if (!drag) return;
         const dx = (x-drag.x)/drag.scale, dy = (y-drag.y)/drag.scale;
         const values = [-dx,dx-meta.width,-dy,dy-meta.height];
-        const next = sides.map(get);
-        for (const edge of edges) {
-            const i = sides.indexOf(edge);
-            next[i] = snapped(i,values[i]);
-        }
-        update(next);
+        const next = drag.margins.slice();
+        const ids = edges.map(edge=>sides.indexOf(edge));
+        for (const i of ids) next[i] = values[i];
+        update(arrange(next,ids));
     };
     canvas.onlostpointercapture = () => { drag = pan = move = null; draw(); };
     snap.onclick = () => align();
@@ -345,7 +354,11 @@ function editor(node, data) {
             const value = key => Number(response.headers.get("X-"+key));
             const initial = !meta;
             meta = {width:value("Width"),height:value("Height"),frames:value("Frames"),fps:value("Fps")};
-            if (initial) align();
+            if (initial && !align()) {
+                node.properties.redsRatio = "Free";
+                controls.refresh();
+                align();
+            }
             slider.max = meta.frames-1;
             slider.disabled = meta.frames < 2;
             count.textContent = (index+1)+" / "+meta.frames+" · "+Number(meta.fps.toFixed(3))+" fps";
@@ -358,6 +371,7 @@ function editor(node, data) {
     function refresh() {
         ++serial;
         clearTimeout(request);
+        controls.refresh();
         drag = pan = move = null;
         image?.close(); image = null; meta = null; box = null;
         slider.value = 0; slider.disabled = true;
@@ -404,10 +418,9 @@ function editor(node, data) {
     for (const key of [...sides,"feather_px","feather_strength"]) {
         const w = widget(key), old = w.callback;
         const i = sides.indexOf(key);
-        if (i >= 0) Object.assign(w.options, {step:320, step2:32});
         w.callback = function(...args) {
             if (meta && i >= 0) {
-                w.value = snapped(i, clamp(get(key)));
+                update(arrange(sides.map(get),[i]));
                 args[0] = w.value;
             }
             old?.apply(this,args);
@@ -454,6 +467,7 @@ function editor(node, data) {
     const removed = node.onRemoved;
     node.onRemoved = function(...args) {
         ++serial; controller?.abort(); clearTimeout(request); image?.close();
+        controls.dispose();
         resize.disconnect(); removed?.apply(this,args);
     };
     refresh();

@@ -47,7 +47,11 @@ Thin lines separate canvas and prompt, models and encoders, sampling, optimizati
 4. Set `feather_px` and `feather_strength` (0–100%). A width of 64 px at 50% extends 32 px into the source along expanded edges. Zero turns off the transition.
 5. Connect the outputs, check the models and prompt, then click **Run**.
 
-Scroll over the canvas to zoom from 20% to 1600% around the pointer. Drag the video within the padded canvas to reposition it in single pixels. **Center H** and **Center V** center each axis independently. For an odd gap the extra pixel goes on the left or top. Middle-drag to pan. Double-click or press the percentage button to fit the canvas. Zoom and pan leave the margins unchanged.
+The hatched **Crop** icon turns orange when active. Drag the frame inside the video or move the video past the frame. Negative margins trim the source. Hatching marks excluded pixels. Switching Crop off brings the entire video back inside the canvas, expanding it if necessary. With only cropping and no new space, the node loads the full source and encodes the crop directly with the video VAE, skipping diffusion and live sampling previews.
+
+Choose **Free** for independent edges or lock a ratio for both numeric edits and dragging. Exact ratios on a 32 px grid can require large steps. For example, 16x9 advances by 512 × 288 pixels. **Add custom** accepts positive integer pairs such as 5:4. Presets are stored in this browser. The selected ratio and Crop switch travel with the workflow.
+
+Scroll over the canvas to zoom from 20% to 1600% around the pointer. Drag the video within the padded canvas to reposition it in single pixels. Click either alignment icon to center its axis. Hold for 350 ms to choose left, center or right, or top, center or bottom. For an odd gap the extra pixel goes on the left or top. Middle-drag to pan. Double-click or press the percentage button to fit the canvas. Zoom and pan leave the margins unchanged.
 
 ## Reference images
 
