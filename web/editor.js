@@ -3,6 +3,7 @@ import { mountPreview } from "./preview_override.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
+const promptHeight = 10 * 16 + 8;
 const simpleFields = new Set(["left","right","top","bottom","feather_px","prompt","seed","turbo","turbo_steps","normal_steps","outpaint_editor","h3_live"]);
 
 function groupWidgets(node) {
@@ -96,7 +97,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         const rows = node.widgets.filter(w => !w.hidden && !dividers.has(w) &&
             !["prompt","outpaint_editor","h3_live"].includes(w.name)).length;
         const gaps = [...dividers].filter(w => !w.hidden).length;
-        const height = 361 + 175 + (live ? 514 : 0) + rows * 24 + gaps * 16 + node.inputs.length * 20 + 28;
+        const height = 361 + promptHeight + 4 + (live ? 514 : 0) + rows * 24 + gaps * 16 + node.inputs.length * 20 + 28;
         node.setSize([Math.max(540,node.size[0]), Math.max(height,node.computeSize()[1])]);
         node.setDirtyCanvas(true,true);
         if (user) node.graph?.change();
@@ -127,6 +128,28 @@ function setupModes(node, root, setSocketTips, dividers) {
 }
 
 function editor(node, data) {
+    // Initialize only on creation. ComfyUI restores saved values during configure.
+    node.properties ??= {};
+    node.properties.redsMode = "Simple";
+    for (const [name, value] of Object.entries({sliding_window:false, turbo:true, live_preview:true})) {
+        const toggle = node.widgets.find(w => w.name === name);
+        if (toggle) toggle.value = value;
+    }
+    const promptWidget = node.widgets.find(w => w.name === "prompt");
+    if (promptWidget) {
+        promptWidget.options ??= {};
+        promptWidget.options.getMinHeight = () => promptHeight;
+        promptWidget.options.getMaxHeight = () => promptHeight;
+        promptWidget.computeSize = width => [width, promptHeight];
+        const field = promptWidget.inputEl ?? promptWidget.element;
+        if (field) {
+            field.rows = 10;
+            Object.assign(field.style, {
+                lineHeight:"16px", paddingBlock:"4px", boxSizing:"border-box",
+                maxHeight:promptHeight+"px", overflowY:"auto", resize:"none"
+            });
+        }
+    }
     const root = document.createElement("div");
     root.style.cssText = "display:flex;flex-direction:column;gap:6px;color:#d4e4e5;background:#15191e;padding:8px;box-sizing:border-box;font:12px system-ui;border-radius:8px";
     root.innerHTML = `<div style="display:flex;padding:3px;background:#0b0f14;border-radius:7px;gap:3px">

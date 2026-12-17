@@ -35,7 +35,7 @@ Connect `custom_sampler` to override the sampler selection. Connect `custom_sigm
 
 ## Editor
 
-**Simple** opens by default. It includes the video loader, canvas editor, pixel margins, feather width, prompt, seed, Turbo switch, the active step count and H3 LIVE when enabled. Connected sampler and SIGMAS sockets stay visible.
+**Simple** opens by default with Turbo and Live Preview enabled and Sliding Window disabled. The prompt shows up to ten lines and scrolls for longer text. It includes the video loader, canvas editor, pixel margins, feather width, prompt, seed, Turbo switch, the active step count and H3 LIVE when enabled. Connected sampler and SIGMAS sockets stay visible.
 
 **Advanced** adds the token budget, feather strength, model and LoRA choices, sampling controls, memory optimizations and preview settings. Switching back to Simple keeps these values active. The workflow saves the selected mode. Hover over a control for help.
 
