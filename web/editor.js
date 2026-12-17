@@ -15,7 +15,7 @@ function groupWidgets(node) {
         node.widgets.splice(find(before), 0, widget);
     }
     const dividers = new Set();
-    for (const name of ["model", "sampler", "low_vram_attention", "live_preview"]) {
+    for (const name of ["model", "sampler", "low_vram_attention", "sliding_window", "live_preview"]) {
         const divider = {
             name: "reds_gap_" + name, type: "reds_gap", value: null,
             options: {serialize:false}, serialize:false,
@@ -54,7 +54,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         else inactive.add("normal_steps");
         if (value("lora") === "None") inactive.add("lora_strength");
         if (!value("feather_px")) inactive.add("feather_strength");
-        if (!value("sliding_window")) {
+        if (value("sliding_window") !== true) {
             inactive.add("window_frames").add("window_overlap").add("sequential_steps").add("carry_frames").add("fuse_method");
         } else {
             if (!value("sequential_steps")) inactive.add("carry_frames");
@@ -436,20 +436,24 @@ function editor(node, data) {
     resize.observe(canvas);
     mountPreview(node);
     const dividers = groupWidgets(node);
-    // In 1.0 the preview toggle and decoder occupied these two positions.
+    // Older layouts share one separator between optimizations and preview.
     const slot = node.widgets.indexOf(widget("sliding_window"));
     const configure = node.configure;
     node.configure = function(info, ...args) {
         const values = info?.widgets_values;
-        if (slot >= 0 && Array.isArray(values) && typeof values[slot] === "boolean" &&
-            ["TAEH3", "Latent RGB"].includes(values[slot+1])) {
+        if (slot > 0 && Array.isArray(values)) {
             const saved = values.slice();
-            saved.splice(slot, 0, false, 124, 39, 4, 22, "pyramid");
-            info = {...info, widgets_values:saved};
-        } else if (slot >= 0 && Array.isArray(values) && typeof values[slot+3] === "boolean" &&
-                   ["TAEH3", "Latent RGB"].includes(values[slot+4])) {
-            const saved = values.slice();
-            saved.splice(slot+3, 0, 4, 22, "pyramid");
+            if (typeof saved[slot-1] === "boolean") {
+                // Early 1.1 workflows had no separator before Sliding Window.
+                saved.splice(slot-1, 0, null);
+            }
+            if (["TAEH3", "Latent RGB"].includes(saved[slot+1])) {
+                // 1.0 already had the separator before Live Preview.
+                saved.splice(slot, 0, false, 124, 39, 4, 22, "pyramid", null);
+            } else if (typeof saved[slot+4] === "boolean" &&
+                       ["TAEH3", "Latent RGB"].includes(saved[slot+5])) {
+                saved.splice(slot+3, 0, 4, 22, "pyramid");
+            }
             info = {...info, widgets_values:saved};
         }
         return configure.call(this, info, ...args);

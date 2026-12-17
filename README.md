@@ -39,7 +39,7 @@ Connect `custom_sampler` to override the sampler selection. Connect `custom_sigm
 
 **Advanced** adds the token budget, feather strength, model and LoRA choices, sampling controls, memory optimizations and preview settings. Switching back to Simple keeps these values active. The workflow saves the selected mode. Hover over a control for help.
 
-Thin lines separate canvas and prompt, models and encoders, sampling, optimizations and live preview. Turning off Turbo, Live Preview or a memory optimization hides its dependent controls while keeping their values. A connected custom sampler hides the sampler selector. Custom SIGMAS hide the scheduler, denoise and step count. Enable Live Preview in Advanced to bring the player back in either mode.
+Thin lines separate canvas and prompt, models and encoders, sampling, optimizations, sliding windows and live preview. Turning off Turbo, Sliding Window, Live Preview or a memory optimization hides its dependent controls while keeping their values. A connected custom sampler hides the sampler selector. Custom SIGMAS hide the scheduler, denoise and step count. Enable Live Preview in Advanced to bring the player back in either mode.
 
 1. Click **Load Video** and choose an MP4, MOV, MKV, WebM, AVI or M4V clip. ComfyUI uploads it to `input/reds_outpaint` and stores the path in `source_file`. Codec support depends on OpenCV and PyAV.
 2. The first frame appears automatically. Scrub through the source without running the graph. The counter shows the frame number, total frames and fps. The editor requests thumbnails on demand. Sampling uses the original frames.
@@ -67,7 +67,7 @@ Qwen and H3 both receive the pictures. The node fits each picture to the output 
 
 ## Native H3 sliding windows
 
-Enable `sliding_window` in Advanced under memory optimizations. This experimental mode requires a ComfyUI version with MiniMax H3 Context Windows, sequential steps and carry frames. The switch defaults to off. A clip that fits a single planned window uses the regular sampling path.
+Enable `sliding_window` in its own Advanced section between memory optimizations and live preview. This experimental mode requires a ComfyUI version with MiniMax H3 Context Windows, sequential steps and carry frames. The switch defaults to off. A clip that fits a single planned window uses the regular sampling path.
 
 | Control | Default | Effect |
 |---|---:|---|
