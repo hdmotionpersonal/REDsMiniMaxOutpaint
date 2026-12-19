@@ -1,0 +1,338 @@
+{
+  "id": "c5ec27ee-1b40-4139-93f1-6f2ffbecba65",
+  "revision": 0,
+  "last_node_id": 10,
+  "last_link_id": 6,
+  "nodes": [
+    {
+      "id": 4,
+      "type": "Red'sMiniMaxOutpaint",
+      "pos": [
+        2784.4713249462047,
+        312.28235783096346
+      ],
+      "size": [
+        540,
+        875
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "aux_id": "hdmotionpersonal/RedsMiniMaxOutpaint",
+        "ver": "ad1310a33b78de415bb47d8bba1c105479b0f69d",
+        "Node name for S&R": "Red'sMiniMaxOutpaint",
+        "redsMode": "Simple",
+        "ue_properties": {
+          "version": "8.0.1",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "title_regex": null,
+          "input_regex": null,
+          "group_regex": null,
+          "title_regex_invert": false,
+          "input_regex_invert": false,
+          "group_regex_invert": false,
+          "apply_to_unrepeated": 0,
+          "send_to_any": 0,
+          "string_to_combo": 0,
+          "repeated_type_rule": 0,
+          "group_restricted": 0,
+          "color_restricted": 0
+        },
+        "redsReferenceBudget": true
+      },
+      "inputs": [
+        {
+          "name": "ref_image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_image_3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": []
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": []
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "video_latent",
+          "type": "LATENT",
+          "links": null
+        }
+      ],
+      "title": "⚡Red'sMiniMaxOutpaint⚡",
+      "widgets_values": [
+        "reds_outpaint/velo.mp4",
+        "",
+        288,
+        288,
+        0,
+        0,
+        79,
+        100,
+        "Seamlessly extend <Video 1> into the missing areas. Match perspective, motion, lighting and texture.",
+        "minimax\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "minimax\\minimax-h3-image-outpaint.safetensors",
+        1,
+        false,
+        "minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors",
+        0.78,
+        25,
+        30,
+        91130,
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "minimax\\minimax_h3_video_vae_fp16.safetensors",
+        "",
+        "euler_ancestral",
+        "simple",
+        1,
+        868819078168175,
+        "randomize",
+        true,
+        8,
+        true,
+        8,
+        4096,
+        false,
+        124,
+        39,
+        4,
+        22,
+        "pyramid",
+        false,
+        "TAEH3",
+        12,
+        true,
+        12,
+        1,
+        512,
+        85,
+        true,
+        ""
+      ],
+      "widgets_values_named": {
+        "source_file": "reds_outpaint/velo.mp4",
+        "outpaint_editor": "",
+        "left": 288,
+        "right": 288,
+        "top": 0,
+        "bottom": 0,
+        "feather_px": 79,
+        "feather_strength": 100,
+        "prompt": "Seamlessly extend <Video 1> into the missing areas. Match perspective, motion, lighting and texture.",
+        "model": "minimax\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "lora": "minimax\\minimax-h3-image-outpaint.safetensors",
+        "lora_strength": 1,
+        "turbo": false,
+        "turbo_lora": "minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors",
+        "turbo_strength": 0.78,
+        "turbo_steps": 25,
+        "normal_steps": 30,
+        "token_budget": 91130,
+        "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "video_vae": "minimax\\minimax_h3_video_vae_fp16.safetensors",
+        "audio_vae": "",
+        "sampler": "euler_ancestral",
+        "scheduler": "simple",
+        "denoise": 1,
+        "seed": 868819078168175,
+        "control_after_generate": "randomize",
+        "low_vram_attention": true,
+        "head_chunks": 8,
+        "chunk_feed_forward": true,
+        "ffn_chunks": 8,
+        "seq_threshold": 4096,
+        "sliding_window": false,
+        "window_frames": 124,
+        "window_overlap": 39,
+        "sequential_steps": 4,
+        "carry_frames": 22,
+        "fuse_method": "pyramid",
+        "live_preview": false,
+        "preview_decoder": "TAEH3",
+        "preview_frames": 12,
+        "preview_refine": true,
+        "preview_fps": 12,
+        "preview_every": 1,
+        "preview_max_resolution": 512,
+        "preview_jpeg_quality": 85,
+        "suppress_default_preview": true,
+        "h3_live": ""
+      },
+      "color": "#009933"
+    },
+    {
+      "id": 10,
+      "type": "SaveVideo",
+      "pos": [
+        3357.328754293544,
+        318.01017384825315
+      ],
+      "size": [
+        270,
+        106
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.49.1",
+        "ue_properties": {
+          "version": "8.0.1",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "title_regex": null,
+          "input_regex": null,
+          "group_regex": null,
+          "title_regex_invert": false,
+          "input_regex_invert": false,
+          "group_regex_invert": false,
+          "apply_to_unrepeated": 0,
+          "send_to_any": 0,
+          "string_to_combo": 0,
+          "repeated_type_rule": 0,
+          "group_restricted": 0,
+          "color_restricted": 0
+        },
+        "Node name for S&R": "SaveVideo"
+      },
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 6
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "video/ComfyUI",
+        "auto",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "video/ComfyUI",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    }
+  ],
+  "links": [
+    [
+      6,
+      4,
+      0,
+      10,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ue_links": [],
+    "ds": {
+      "scale": 1.228459735736728,
+      "offset": [
+        -2180.1164341776926,
+        -125.93934115825702
+      ]
+    },
+    "anomalous_hashes": {
+      "4_minimax\\minimax_h3_ref2va_pruned_int8_convrot.safetensors": {
+        "hash": "",
+        "size": 20970379616,
+        "url": ""
+      },
+      "4_minimax/minimax_h3_ref2va_pruned_int8_convrot.safetensors": {
+        "hash": "",
+        "size": 20970379616,
+        "url": ""
+      },
+      "4_minimax\\minimax-h3-image-outpaint.safetensors": {
+        "hash": "",
+        "size": 155110480,
+        "url": ""
+      },
+      "4_minimax/minimax-h3-image-outpaint.safetensors": {
+        "hash": "",
+        "size": 155110480,
+        "url": ""
+      },
+      "4_minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors": {
+        "hash": "",
+        "size": 305237768,
+        "url": ""
+      },
+      "4_minimax/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors": {
+        "hash": "",
+        "size": 305237768,
+        "url": ""
+      },
+      "4_qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": {
+        "hash": "",
+        "size": 15687142551,
+        "url": ""
+      },
+      "4_minimax\\minimax_h3_video_vae_fp16.safetensors": {
+        "hash": "",
+        "size": 5207808496,
+        "url": ""
+      },
+      "4_minimax/minimax_h3_video_vae_fp16.safetensors": {
+        "hash": "",
+        "size": 5207808496,
+        "url": ""
+      }
+    },
+    "links_added_by_ue": [],
+    "frontendVersion": "1.61.21",
+    "VHS_latentpreview": false,
+    "VHS_latentpreviewrate": 0,
+    "VHS_MetadataImage": true,
+    "VHS_KeepIntermediate": true
+  },
+  "version": 0.4,
+  "seed_widgets": {
+    "4": 26
+  }
+}

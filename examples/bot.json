@@ -1,0 +1,417 @@
+{
+  "id": "d169866b-db4b-4cbe-88f6-ed3c5c1e8b02",
+  "revision": 0,
+  "last_node_id": 9,
+  "last_link_id": 8,
+  "nodes": [
+    {
+      "id": 3,
+      "type": "LoadImage",
+      "pos": [
+        1219.5581498089844,
+        -142.58907357755703
+      ],
+      "size": [
+        282.798828125,
+        314
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.47.3",
+        "Node name for S&R": "LoadImage",
+        "ue_properties": {
+          "version": "8.0.1",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "title_regex": null,
+          "input_regex": null,
+          "group_regex": null,
+          "title_regex_invert": false,
+          "input_regex_invert": false,
+          "group_regex_invert": false,
+          "apply_to_unrepeated": 0,
+          "send_to_any": 0,
+          "string_to_combo": 0,
+          "repeated_type_rule": 0,
+          "group_restricted": 0,
+          "color_restricted": 0
+        }
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            6
+          ]
+        },
+        {
+          "name": "MASK",
+          "type": "MASK",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "bot_ref.png",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "bot_ref.png",
+        "upload": "image"
+      }
+    },
+    {
+      "id": 7,
+      "type": "Red'sMiniMaxOutpaint",
+      "pos": [
+        1537.012738954905,
+        -142.58907357755706
+      ],
+      "size": [
+        540,
+        2037
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "properties": {
+        "aux_id": "hdmotionpersonal/RedsMiniMaxOutpaint",
+        "ver": "488e8bf0b5dd04cbc43d191f4e5c1e4ac3fe33a2",
+        "Node name for S&R": "Red'sMiniMaxOutpaint",
+        "redsMode": "Advanced",
+        "ue_properties": {
+          "version": "8.0.1",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "title_regex": null,
+          "input_regex": null,
+          "group_regex": null,
+          "title_regex_invert": false,
+          "input_regex_invert": false,
+          "group_regex_invert": false,
+          "apply_to_unrepeated": 0,
+          "send_to_any": 0,
+          "string_to_combo": 0,
+          "repeated_type_rule": 0,
+          "group_restricted": 0,
+          "color_restricted": 0
+        },
+        "redsReferenceBudget": true
+      },
+      "inputs": [
+        {
+          "name": "custom_sampler",
+          "shape": 7,
+          "type": "SAMPLER",
+          "link": null
+        },
+        {
+          "name": "custom_sigmas",
+          "shape": 7,
+          "type": "SIGMAS",
+          "link": null
+        },
+        {
+          "name": "ref_image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 6
+        },
+        {
+          "name": "ref_image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_image_3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": [
+            8
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": []
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": null
+        },
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        },
+        {
+          "name": "video_latent",
+          "type": "LATENT",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "reds_outpaint/dance.mp4",
+        "",
+        0,
+        640,
+        0,
+        0,
+        136,
+        100,
+        "subject_definitions:\n\n<Video 1> defines the original scene, female dancer, choreography, camera motion, environment and photorealistic visual style.\n\n<Subject 1> is the original female dancer in <Video 1>.\n\n<Subject 2> is the human-sized humanoid robot defined by <Picture 1>, with weathered gray metal armor, chipped red paint and a glowing red optical sensor. The character sheet defines its appearance only. The robot is unarmed.\n\nsummary:\n\n[spatial video outpainting] Extend <Video 1> horizontally to the right. From the very first frame, <Subject 2> is already dancing alongside <Subject 1> in perfect synchronization.\n\nretention_analysis:\n\n<Video 1>: fully_preserved — original footage, choreography, camera motion, lighting and visual style.\n\n<Subject 2>: appearance_preserved — consistent mechanical design and proportions from <Picture 1>.\n\ndetailed_description:\n\n[Shot 1] Seamlessly extend the original urban environment to the right. The humanoid robot is already visible to the right of the woman in the very first frame. Their synchronized dance is already in progress when the video begins. Both performers execute the same choreography simultaneously throughout the entire shot.\n\nThe robot naturally integrates into the scene, matching the original video's perspective, camera movement, lighting, spatial depth and motion dynamics. Maintain consistent photorealistic rendering and seamless spatial and temporal continuity throughout the expanded frame.\n\nExactly one woman and one robot throughout the entire video. No additional characters, weapons or cuts.\n\noverall_soundscape:\n\nPreserve the original soundtrack.",
+        "minimax\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "minimax\\ReFrameVideo-H3-LoRA-v1.safetensors",
+        0.85,
+        true,
+        "minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors",
+        1.05,
+        24,
+        50,
+        98000,
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "minimax\\minimax_h3_video_vae_fp16.safetensors",
+        "",
+        "euler",
+        "beta",
+        1,
+        162712138030449,
+        "randomize",
+        true,
+        8,
+        true,
+        8,
+        4096,
+        false,
+        124,
+        39,
+        4,
+        22,
+        "pyramid",
+        true,
+        "TAEH3",
+        12,
+        true,
+        12,
+        1,
+        512,
+        85,
+        true,
+        ""
+      ],
+      "widgets_values_named": {
+        "source_file": "reds_outpaint/dance.mp4",
+        "outpaint_editor": "",
+        "left": 0,
+        "right": 640,
+        "top": 0,
+        "bottom": 0,
+        "feather_px": 136,
+        "feather_strength": 100,
+        "prompt": "subject_definitions:\n\n<Video 1> defines the original scene, female dancer, choreography, camera motion, environment and photorealistic visual style.\n\n<Subject 1> is the original female dancer in <Video 1>.\n\n<Subject 2> is the human-sized humanoid robot defined by <Picture 1>, with weathered gray metal armor, chipped red paint and a glowing red optical sensor. The character sheet defines its appearance only. The robot is unarmed.\n\nsummary:\n\n[spatial video outpainting] Extend <Video 1> horizontally to the right. From the very first frame, <Subject 2> is already dancing alongside <Subject 1> in perfect synchronization.\n\nretention_analysis:\n\n<Video 1>: fully_preserved — original footage, choreography, camera motion, lighting and visual style.\n\n<Subject 2>: appearance_preserved — consistent mechanical design and proportions from <Picture 1>.\n\ndetailed_description:\n\n[Shot 1] Seamlessly extend the original urban environment to the right. The humanoid robot is already visible to the right of the woman in the very first frame. Their synchronized dance is already in progress when the video begins. Both performers execute the same choreography simultaneously throughout the entire shot.\n\nThe robot naturally integrates into the scene, matching the original video's perspective, camera movement, lighting, spatial depth and motion dynamics. Maintain consistent photorealistic rendering and seamless spatial and temporal continuity throughout the expanded frame.\n\nExactly one woman and one robot throughout the entire video. No additional characters, weapons or cuts.\n\noverall_soundscape:\n\nPreserve the original soundtrack.",
+        "model": "minimax\\minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+        "lora": "minimax\\ReFrameVideo-H3-LoRA-v1.safetensors",
+        "lora_strength": 0.85,
+        "turbo": true,
+        "turbo_lora": "minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors",
+        "turbo_strength": 1.05,
+        "turbo_steps": 24,
+        "normal_steps": 50,
+        "token_budget": 98000,
+        "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "video_vae": "minimax\\minimax_h3_video_vae_fp16.safetensors",
+        "audio_vae": "",
+        "sampler": "euler",
+        "scheduler": "beta",
+        "denoise": 1,
+        "seed": 162712138030449,
+        "control_after_generate": "randomize",
+        "low_vram_attention": true,
+        "head_chunks": 8,
+        "chunk_feed_forward": true,
+        "ffn_chunks": 8,
+        "seq_threshold": 4096,
+        "sliding_window": false,
+        "window_frames": 124,
+        "window_overlap": 39,
+        "sequential_steps": 4,
+        "carry_frames": 22,
+        "fuse_method": "pyramid",
+        "live_preview": true,
+        "preview_decoder": "TAEH3",
+        "preview_frames": 12,
+        "preview_refine": true,
+        "preview_fps": 12,
+        "preview_every": 1,
+        "preview_max_resolution": 512,
+        "preview_jpeg_quality": 85,
+        "suppress_default_preview": true,
+        "h3_live": ""
+      },
+      "color": "#009933"
+    },
+    {
+      "id": 9,
+      "type": "SaveVideo",
+      "pos": [
+        2118.2349702087895,
+        -142.58907357755706
+      ],
+      "size": [
+        270,
+        106
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "properties": {
+        "cnr_id": "comfy-core",
+        "ver": "0.49.1",
+        "ue_properties": {
+          "version": "8.0.1",
+          "widget_ue_connectable": {},
+          "input_ue_unconnectable": {},
+          "title_regex": null,
+          "input_regex": null,
+          "group_regex": null,
+          "title_regex_invert": false,
+          "input_regex_invert": false,
+          "group_regex_invert": false,
+          "apply_to_unrepeated": 0,
+          "send_to_any": 0,
+          "string_to_combo": 0,
+          "repeated_type_rule": 0,
+          "group_restricted": 0,
+          "color_restricted": 0
+        },
+        "Node name for S&R": "SaveVideo"
+      },
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": 8
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": null
+        }
+      ],
+      "widgets_values": [
+        "video/ComfyUI",
+        "auto",
+        "auto",
+        "auto"
+      ],
+      "widgets_values_named": {
+        "filename_prefix": "video/ComfyUI",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    }
+  ],
+  "links": [
+    [
+      6,
+      3,
+      0,
+      7,
+      2,
+      "IMAGE"
+    ],
+    [
+      8,
+      7,
+      0,
+      9,
+      0,
+      "VIDEO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ue_links": [],
+    "links_added_by_ue": [],
+    "ds": {
+      "scale": 1.1167815779424783,
+      "offset": [
+        -643.9074495937091,
+        383.5222066008037
+      ]
+    },
+    "anomalous_hashes": {
+      "7_minimax\\minimax_h3_ref2va_pruned_int8_convrot.safetensors": {
+        "hash": "",
+        "size": 20970379616,
+        "url": ""
+      },
+      "7_minimax/minimax_h3_ref2va_pruned_int8_convrot.safetensors": {
+        "hash": "",
+        "size": 20970379616,
+        "url": ""
+      },
+      "7_minimax\\ReFrameVideo-H3-LoRA-v1.safetensors": {
+        "hash": "",
+        "size": 596446800,
+        "url": ""
+      },
+      "7_minimax/ReFrameVideo-H3-LoRA-v1.safetensors": {
+        "hash": "",
+        "size": 596446800,
+        "url": ""
+      },
+      "7_minimax\\minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors": {
+        "hash": "",
+        "size": 305237768,
+        "url": ""
+      },
+      "7_minimax/minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors": {
+        "hash": "",
+        "size": 305237768,
+        "url": ""
+      },
+      "7_qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": {
+        "hash": "",
+        "size": 15687142551,
+        "url": ""
+      },
+      "7_minimax\\minimax_h3_video_vae_fp16.safetensors": {
+        "hash": "",
+        "size": 5207808496,
+        "url": ""
+      },
+      "7_minimax/minimax_h3_video_vae_fp16.safetensors": {
+        "hash": "",
+        "size": 5207808496,
+        "url": ""
+      }
+    },
+    "frontendVersion": "1.61.21",
+    "VHS_latentpreview": false,
+    "VHS_latentpreviewrate": 0,
+    "VHS_MetadataImage": true,
+    "VHS_KeepIntermediate": true
+  },
+  "version": 0.4,
+  "seed_widgets": {
+    "7": 26
+  }
+}
