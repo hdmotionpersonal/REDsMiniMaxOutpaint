@@ -1,3 +1,4 @@
+import { mountDownloads } from "./downloads.js";
 import { layout, tools } from "./canvas_tools.js";
 import { mountPreview } from "./preview_override.js";
 import { app } from "../../scripts/app.js";
@@ -493,9 +494,11 @@ function editor(node, data) {
             budget.value = value >= opts.min ? Math.min(value, opts.max) : opts.default;
         }
     };
+    const disposeDownloads = mountDownloads(node,root,dom);
     const removed = node.onRemoved;
     node.onRemoved = function(...args) {
         ++serial; controller?.abort(); clearTimeout(request); image?.close();
+        disposeDownloads();
         controls.dispose();
         resize.disconnect(); removed?.apply(this,args);
     };

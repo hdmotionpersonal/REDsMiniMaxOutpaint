@@ -16,7 +16,7 @@ Run this command from the ComfyUI directory.
 git clone https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
 ```
 
-Restart ComfyUI, refresh the browser and search for `Red'sMiniMaxOutpaint`. Download model weights separately.
+Restart ComfyUI, refresh the browser and search for `Red'sMiniMaxOutpaint`. In Simple and Advanced, **Missing model files** lists missing defaults above the canvas. Click **Download** beside a file to install it on the ComfyUI server. Downloads run one at a time. The server verifies size and SHA-256 before publishing each file in its model folder. Hover over a failed download for details and click **Retry** to start again. The panel also lists optional TAEH3 and Turbo weights. Alternative filenames require manual selection in Advanced.
 
 ## Models and sampling
 

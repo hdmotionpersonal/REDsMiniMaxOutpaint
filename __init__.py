@@ -19,6 +19,7 @@ from .h3_runtime.reframe import prepare_reframe_plate
 from .h3_runtime.conditioning import condition
 from .h3_runtime.budget import DEFAULT_BUDGET, budget_info
 from .tips import TIPS
+from .model_downloads import CATALOG, installed, model_status, start_download
 from .h3_runtime.windows import SourceTimeline, audio_length, native_context, plan_windows
 from .h3_runtime.window_source import WindowReader, open_source
 from .h3_runtime.h3_lora_compat_advanced import load_minimax_h3_lora_model
@@ -27,9 +28,10 @@ from .h3_runtime.h3_lora_compat_advanced import load_minimax_h3_lora_model
 NAME = "Red'sMiniMaxOutpaint"
 
 
-def choice(group, preferred, optional=False):
+def choice(key, optional=False):
+    group = CATALOG[key][0]
     files = folder_paths.get_filename_list(group)
-    found = next((f for f in files if Path(f).name == preferred), None)
+    found = installed(key, files)
     if optional:
         files = ["None", *files]
     return (files, {"default": found or (files[0] if files else "")})
@@ -155,6 +157,8 @@ async def refresh_preview(request):
 server = getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 if server is not None:
     server.add_on_prompt_handler(mark_decode_requests)
+    server.routes.get("/reds_outpaint/models")(model_status)
+    server.routes.post("/reds_outpaint/models/{key}")(start_download)
     server.routes.get("/reds_outpaint/frame")(preview)
     server.routes.post("/reds_outpaint/retime")(refresh_preview)
 
@@ -202,7 +206,7 @@ def optimize(model, p):
 def attach_preview(model, uid, p, source_frames, window=None):
     from .preview_override import _PreviewOverrideWrapper
     from comfy.patcher_extension import WrappersMP
-    decoder = "taeh3.safetensors" if p["preview_decoder"] == "TAEH3" else "none"
+    decoder = (installed("taeh3") or "none") if p["preview_decoder"] == "TAEH3" else "none"
     patched = model.clone()
     patched.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE, "reds_h3_override",
         _PreviewOverrideWrapper(p["preview_max_resolution"], str(uid), p["preview_jpeg_quality"],
@@ -239,15 +243,15 @@ overall_soundscape:
 Preserve the original soundscape of <Video 1>.
 non_diegetic_music:
 Preserve the original musical content, if present."""}),
-            "model": choice("diffusion_models", "minimax_h3_ref2va_pruned_int8_convrot.safetensors"),
-            "lora": choice("loras", "ReFrameVideo-H3-LoRA-v1.safetensors", True),
+            "model": choice("model"),
+            "lora": choice("lora", True),
             "lora_strength": strength(),
             "turbo": ("BOOLEAN", {"default": True}),
-            "turbo_lora": choice("loras", "minimax_h3_ref2v_turbo_8step_v1.0_768p_comfyui_resized_avg_rank_20_bf16.safetensors", True),
+            "turbo_lora": choice("turbo_lora", True),
             "turbo_strength": strength(),
             "turbo_steps": integer(12, 1000, 1), "normal_steps": integer(30, 1000, 1),
-            "text_encoder": choice("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
-            "video_vae": choice("vae", "minimax_h3_video_vae_fp16.safetensors"),
+            "text_encoder": choice("text_encoder"),
+            "video_vae": choice("video_vae"),
             "audio_vae": ("STRING", {"default": ""}),
             "sampler": (k.SAMPLERS, {"default": "euler_ancestral"}),
             "scheduler": (k.SCHEDULERS, {"default": "simple"}),
