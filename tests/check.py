@@ -187,8 +187,9 @@ for a,b in [(False,False),(True,False),(False,True),(True,True)]:
     assert len(calls)==int(a)+int(b)
 print("PASS optimization switches")
 
-assert node.RETURN_TYPES == ("LATENT","AUDIO","FLOAT")
-split, audio_out, rate = mod.outputs({"samples":av,"noise_mask":av},silent,fps)
+assert node.RETURN_TYPES == ("LATENT","AUDIO","FLOAT","VIDEO","IMAGE")
+split, audio_out, rate, movie, images = mod.outputs({"samples":av,"noise_mask":av},silent,fps)
 assert split["samples"] is video and split["noise_mask"] is video
+assert movie is None and images is None
 assert audio_out is silent and rate == 24.0 and type(rate) is float
 print("PASS video_latent / audio / fps")

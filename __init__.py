@@ -1,5 +1,6 @@
 """Red'sMiniMaxOutpaint — ComfyUI node."""
 import asyncio
+from fractions import Fraction
 import logging
 import sys
 import cv2
@@ -7,7 +8,7 @@ from aiohttp import web
 from pathlib import Path
 
 import torch
-from comfy_api.latest import InputImpl
+from comfy_api.latest import InputImpl, Types
 import folder_paths
 import nodes
 import comfy.samplers
@@ -64,10 +65,42 @@ def frames(filename):
     return source.images[..., :3], audio, fps
 
 
-def outputs(sampled, audio, fps):
+def decode_sources(graph):
+    """Collect producers connected to VIDEO or IMAGE in the submitted graph."""
+    return {str(link[0]) for node in graph.values() if isinstance(node, dict)
+            for link in (node.get("inputs") or {}).values()
+            if isinstance(link, (list, tuple)) and len(link) == 2 and link[1] in (3, 4)
+            and isinstance(link[0], (str, int))}
+
+
+def mark_decode_requests(request):
+    # Downstream connections normally do not affect the producer's cache key.
+    graph = request.get("prompt", {})
+    if isinstance(graph, dict):
+        sources = decode_sources(graph)
+        for uid, node in graph.items():
+            if isinstance(node, dict) and node.get("class_type") == NAME and isinstance(node.get("inputs"), dict):
+                node["inputs"]["decode_requested"] = str(uid) in sources
+    return request
+
+
+def media_outputs(video, audio, fps, frame_count, vae, decode):
+    if not decode:
+        return video, audio, float(fps), None, None
+    logging.info("H3 decoding final video for VIDEO / IMAGE outputs")
+    images = nodes.VAEDecodeTiled().decode(vae, video, 512, 64, 64, 8)[0]
+    if len(images) < frame_count:
+        raise ValueError(f"H3 decoded {len(images)} frames for a {frame_count}-frame source")
+    images = images[:frame_count]
+    movie = InputImpl.VideoFromComponents(
+        Types.VideoComponents(images=images, audio=audio, frame_rate=Fraction(fps)))
+    return video, audio, float(fps), movie, images
+
+
+def outputs(sampled, audio, fps, frame_count=None, vae=None, decode=False):
     from comfy_extras.nodes_lt import LTXVSeparateAVLatent
     video = LTXVSeparateAVLatent.execute(sampled)[0]
-    return video, audio, float(fps)
+    return media_outputs(video, audio, fps, frame_count, vae, decode)
 
 
 def thumbnail(filename, index):
@@ -121,6 +154,7 @@ async def refresh_preview(request):
 
 server = getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 if server is not None:
+    server.add_on_prompt_handler(mark_decode_requests)
     server.routes.get("/reds_outpaint/frame")(preview)
     server.routes.post("/reds_outpaint/retime")(refresh_preview)
 
@@ -180,8 +214,8 @@ def attach_preview(model, uid, p, source_frames, window=None):
 class RedsOutpaint:
     CATEGORY = "Red's/MiniMax H3"
     FUNCTION = "run"
-    RETURN_TYPES = ("LATENT", "AUDIO", "FLOAT")
-    RETURN_NAMES = ("video_latent", "audio", "fps")
+    RETURN_TYPES = ("LATENT", "AUDIO", "FLOAT", "VIDEO", "IMAGE")
+    RETURN_NAMES = ("video_latent", "audio", "fps", "video", "images")
     OUTPUT_NODE = True
     DESCRIPTION = "Load Video, edit margins and run. H3 requires 24 fps."
 
@@ -238,7 +272,7 @@ Preserve the original musical content, if present."""}),
             "preview_max_resolution": integer(512,2048,0),
             "preview_jpeg_quality": integer(85,100,30),
             "suppress_default_preview": ("BOOLEAN", {"default":True}),
-        }, "hidden": {"unique_id":"UNIQUE_ID"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",),
+        }, "hidden": {"unique_id":"UNIQUE_ID", "graph":"PROMPT", "decode_requested": "BOOLEAN"}, "optional": {"custom_sampler": ("SAMPLER",), "custom_sigmas": ("SIGMAS",),
             "preview_refine": ("BOOLEAN", {"default": True}),
             "token_budget": ("INT", {"default": DEFAULT_BUDGET, "min": 1, "max": ceiling,
                                      "step": 1, "display": "slider"}),
@@ -257,7 +291,8 @@ Preserve the original musical content, if present."""}),
     def IS_CHANGED(cls, source_file, **kwargs):
         return video_path(source_file).stat().st_mtime_ns if source_file else None
 
-    def run(self, source_file, unique_id=None, **p):
+    def run(self, source_file, unique_id=None, graph=None, decode_requested=False, **p):
+        decode = str(unique_id) in decode_sources(graph) if graph else decode_requested
         margins = [p[k] for k in ("left", "right", "top", "bottom")]
         if max(margins) <= 0 and min(margins) < 0:
             # No holes to synthesize. Preserve the native temporal grid.
@@ -273,11 +308,13 @@ Preserve the original musical content, if present."""}),
             if extra:
                 visible = torch.cat((visible, visible[-1:].expand(extra,-1,-1,-1)))
             vae = nodes.VAELoader().load_vae(p["video_vae"])[0]
-            return {"samples": vae.encode(visible.contiguous())}, audio, float(fps)
+            video = {"samples": vae.encode(visible.contiguous())}
+            del visible, rgb
+            return media_outputs(video, audio, fps, n, vae, decode)
         with open_source(source_file, video_path(source_file), p.get("sliding_window"), frames) as source:
-            return self._process(*source, unique_id, p)
+            return self._process(*source, unique_id, p, decode)
 
-    def _process(self, rgb, audio, fps, unique_id, p):
+    def _process(self, rgb, audio, fps, unique_id, p, decode):
         if p["turbo"] and (p["turbo_lora"] == "None" or not p["turbo_strength"]):
             raise ValueError("Choose a Turbo LoRA and nonzero strength or disable Turbo.")
         clip = nodes.CLIPLoader().load_clip(p["text_encoder"], "minimax")[0]
@@ -308,7 +345,9 @@ Preserve the original musical content, if present."""}),
                 del latent
             positive.extend(cond)
             del chunk, cond
-        del clip, video_vae, picture_cache
+        del clip, picture_cache
+        if not decode:
+            video_vae = None
         if isinstance(rgb, WindowReader):
             rgb.buffer = None
         model, sampler, sigmas = self._pipeline(p)
@@ -317,7 +356,8 @@ Preserve the original musical content, if present."""}),
             latent = timeline.finish()
             model, window = native_context(model, length, starts, p, len(sigmas)-1)
         sampled = self._sample((model, sampler, sigmas), positive, latent, p, unique_id, len(rgb), window)
-        return outputs(sampled, audio, fps)
+        del model, positive, latent, timeline, sampler
+        return outputs(sampled, audio, fps, len(rgb), video_vae, decode)
 
     @staticmethod
     def _condition(rgb, fps, clip, video_vae, images, p, picture_cache, audio_rows):

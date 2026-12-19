@@ -1,6 +1,6 @@
 # Red'sMiniMaxOutpaint
 
-Expand a video canvas in ComfyUI with MiniMax H3 Ref2VA. Load a 24 fps clip, draw the new boundaries and describe what should appear in the extra space. The node builds the masks and returns a video latent, the source audio and the source frame rate.
+Expand a video canvas in ComfyUI with MiniMax H3 Ref2VA. Load a 24 fps clip, draw the new boundaries and describe what should appear in the extra space. The node builds the masks and returns a video latent, source audio, frame rate and optional decoded video and images.
 
 ## 1.1 development preview
 
@@ -110,6 +110,10 @@ The console logs the chosen dimensions and packed token count under `H3 referenc
 | video_latent | LATENT | VAE Decode or VAE Decode (Tiled) with the H3 video VAE |
 | audio | AUDIO | Video Combine audio input. Clips without a soundtrack get 48 kHz stereo silence matching the source duration. |
 | fps | FLOAT | Video Combine frame_rate input. Uses the source frame rate. |
+| video | VIDEO | Connect to Save Video for frames with the original audio and frame rate. |
+| images | IMAGE | Full RGB frame batch for processing or Video Combine. |
+
+Connecting either video or images enables a single tiled decode using the selected video VAE. Both outputs share the same frames. The node removes repeated end frames from the decoded outputs. Latent, audio and fps alone skip final decoding. H3 LIVE is independent. Adding or removing the last decoded connection changes the cache key and can trigger sampling again.
 
 Recreate the node in workflows saved before the grouped layout. The widget order has changed. Connect the video latent directly to the decoder.
 
