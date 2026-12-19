@@ -2,7 +2,7 @@
 
 # Red'sMiniMaxOutpaint
 
-**Video outpainting for ComfyUI · MiniMax H3 · v1.1 preview**
+**Video outpainting for ComfyUI · MiniMax H3 · v1.1**
 
 Extend a shot beyond its original frame. Drag the canvas edges, guide the new scene with text or images, and watch it take shape inside one node.
 
@@ -36,25 +36,25 @@ Extend a shot beyond its original frame. Drag the canvas edges, guide the new sc
 </tr>
 </table>
 
-> [!NOTE]
-> This guide covers the [v1.1 preview](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/tree/codex/v1.1-sliding-window). The default branch ships [v1.0](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/blob/v1.0.0/README.md).
+Version **1.1** is the default for new installations. [Legacy v1.0 guide](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/blob/v1.0.0/README.md)
 
 ## Installation
 
-Run this from the ComfyUI directory to install the v1.1 preview.
+Run this from the ComfyUI directory to install v1.1.
 
 ```sh
-git clone --single-branch --branch codex/v1.1-sliding-window https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
+git clone --single-branch https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
 ```
 
 <details>
 <summary><b>Already installed from main?</b></summary>
 
-From the ComfyUI directory, open the installed repository and switch to the preview branch. Save any local edits first.
+From the ComfyUI directory, open the installed repository and switch to the default branch. Save any local edits first.
 
 ```sh
 cd custom_nodes/RedsMiniMaxOutpaint
-git fetch origin codex/v1.1-sliding-window:refs/remotes/origin/codex/v1.1-sliding-window
+git remote set-branches --add origin codex/v1.1-sliding-window
+git fetch origin codex/v1.1-sliding-window
 git switch codex/v1.1-sliding-window
 git pull --ff-only
 ```
