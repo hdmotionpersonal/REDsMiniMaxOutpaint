@@ -107,11 +107,11 @@ The console logs the chosen dimensions and packed token count under `H3 referenc
 
 | Output | Type | Connection |
 |---|---|---|
-| video_latent | LATENT | VAE Decode or VAE Decode (Tiled) with the H3 video VAE |
+| video | VIDEO | Connect to Save Video for frames with the original audio and frame rate. |
 | audio | AUDIO | Video Combine audio input. Clips without a soundtrack get 48 kHz stereo silence matching the source duration. |
 | fps | FLOAT | Video Combine frame_rate input. Uses the source frame rate. |
-| video | VIDEO | Connect to Save Video for frames with the original audio and frame rate. |
 | images | IMAGE | Full RGB frame batch for processing or Video Combine. |
+| video_latent | LATENT | VAE Decode or VAE Decode (Tiled) with the H3 video VAE |
 
 Connecting either video or images enables a single tiled decode using the selected video VAE. Both outputs share the same frames. The node removes repeated end frames from the decoded outputs. Latent, audio and fps alone skip final decoding. H3 LIVE is independent. Adding or removing the last decoded connection changes the cache key and can trigger sampling again.
 

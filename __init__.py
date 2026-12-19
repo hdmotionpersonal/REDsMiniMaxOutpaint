@@ -69,7 +69,7 @@ def decode_sources(graph):
     """Collect producers connected to VIDEO or IMAGE in the submitted graph."""
     return {str(link[0]) for node in graph.values() if isinstance(node, dict)
             for link in (node.get("inputs") or {}).values()
-            if isinstance(link, (list, tuple)) and len(link) == 2 and link[1] in (3, 4)
+            if isinstance(link, (list, tuple)) and len(link) == 2 and link[1] in (0, 3)
             and isinstance(link[0], (str, int))}
 
 
@@ -86,7 +86,7 @@ def mark_decode_requests(request):
 
 def media_outputs(video, audio, fps, frame_count, vae, decode):
     if not decode:
-        return video, audio, float(fps), None, None
+        return None, audio, float(fps), None, video
     logging.info("H3 decoding final video for VIDEO / IMAGE outputs")
     images = nodes.VAEDecodeTiled().decode(vae, video, 512, 64, 64, 8)[0]
     if len(images) < frame_count:
@@ -94,7 +94,7 @@ def media_outputs(video, audio, fps, frame_count, vae, decode):
     images = images[:frame_count]
     movie = InputImpl.VideoFromComponents(
         Types.VideoComponents(images=images, audio=audio, frame_rate=Fraction(fps)))
-    return video, audio, float(fps), movie, images
+    return movie, audio, float(fps), images, video
 
 
 def outputs(sampled, audio, fps, frame_count=None, vae=None, decode=False):
@@ -214,8 +214,8 @@ def attach_preview(model, uid, p, source_frames, window=None):
 class RedsOutpaint:
     CATEGORY = "Red's/MiniMax H3"
     FUNCTION = "run"
-    RETURN_TYPES = ("LATENT", "AUDIO", "FLOAT", "VIDEO", "IMAGE")
-    RETURN_NAMES = ("video_latent", "audio", "fps", "video", "images")
+    RETURN_TYPES = ("VIDEO", "AUDIO", "FLOAT", "IMAGE", "LATENT")
+    RETURN_NAMES = ("video", "audio", "fps", "images", "video_latent")
     OUTPUT_NODE = True
     DESCRIPTION = "Load Video, edit margins and run. H3 requires 24 fps."
 
