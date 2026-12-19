@@ -1,0 +1,24 @@
+{
+  "prompt": {
+    "1": {
+      "class_type": "MiniMaxH3VideoOutpaint",
+      "inputs": {
+        "source_file": "clip.mp4",
+        "canvas": "16:9"
+      }
+    },
+    "2": {
+      "class_type": "SaveVideo",
+      "inputs": {
+        "video": [
+          "1",
+          0
+        ],
+        "filename_prefix": "video/outpaint",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    }
+  }
+}

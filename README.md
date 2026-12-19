@@ -6,7 +6,7 @@
 
 Extend a shot beyond its original frame. Drag the canvas edges, guide the new scene with text or images, and watch it take shape inside one node.
 
-[**Install**](#installation) · [**Canvas editor**](#editor) · [**Live preview**](#h3-live) · [**Examples folder**](examples/) · [**Download examples with media**](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/archive/refs/heads/codex/example-media.zip)
+[**Install**](#installation) · [**Agent API**](#ai-agents) · [**Canvas editor**](#editor) · [**Live preview**](#h3-live) · [**Examples folder**](examples/) · [**Download examples with media**](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/archive/refs/heads/codex/example-media.zip)
 
 </div>
 
@@ -37,6 +37,20 @@ Extend a shot beyond its original frame. Drag the canvas edges, guide the new sc
 </table>
 
 Version **1.1** is the default for new installations. [Legacy v1.0 guide](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/blob/v1.0.0/README.md)
+
+## AI agents
+
+**MiniMaxH3VideoOutpaint** extends video borders from two inputs, `source_file` and `canvas`. Ask for a ratio, an exact size or four margins. Check the framing before spending GPU time. Run over HTTP without opening the editor or generating previews.
+
+[Portable SKILL.md](skills/minimax-video-outpaint/SKILL.md) · [Headless installation and API](skills/minimax-video-outpaint/references/api.md) · [Minimal JSON request](skills/minimax-video-outpaint/references/request.json)
+
+From this repository, print a ready-to-submit graph offline with Python 3.10+.
+
+~~~sh
+python skills/minimax-video-outpaint/scripts/outpaint.py clip.mp4 16:9
+~~~
+
+Add `--check` to validate the plan on the server. Only `--submit` queues a render. Both nodes are available in a standard installation.
 
 ## Installation
 
@@ -234,4 +248,4 @@ Both options default to enabled when the corresponding KJNodes are installed. Th
 
 See [Third-party credits and licenses](THIRD_PARTY.md) for the bundled H3 runtime and preview components.
 
-Run `python tests/check.py /path/to/ComfyUI` with the ComfyUI Python interpreter. The CPU checks cover thumbnails, mask geometry, ReFrame, reference images, token budgeting and preview logic. The optional TAEH3 check uses local decoder weights when available. No diffusion run is required.
+Run `python tests/agent_check.py /path/to/ComfyUI` for the API contract and CPU-only prompt validation. Run `python tests/check.py /path/to/ComfyUI` with the ComfyUI Python interpreter. The CPU checks cover thumbnails, mask geometry, ReFrame, reference images, token budgeting and preview logic. The optional TAEH3 check uses local decoder weights when available. No diffusion run is required.

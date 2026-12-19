@@ -3,7 +3,11 @@ import asyncio
 from fractions import Fraction
 import logging
 import sys
-import cv2
+import os
+
+AGENT_ONLY = os.environ.get("REDS_OUTPAINT_AGENT_ONLY") == "1"
+if not AGENT_ONLY:
+    import cv2
 from aiohttp import web
 from pathlib import Path
 
@@ -18,7 +22,8 @@ import comfy.model_management
 from .h3_runtime.reframe import prepare_reframe_plate
 from .h3_runtime.conditioning import condition
 from .h3_runtime.budget import DEFAULT_BUDGET, budget_info
-from .tips import TIPS
+if not AGENT_ONLY:
+    from .tips import TIPS
 from .model_downloads import CATALOG, installed, model_status, start_download
 from .h3_runtime.windows import SourceTimeline, audio_length, native_context, plan_windows
 from .h3_runtime.window_source import WindowReader, open_source
@@ -81,7 +86,7 @@ def mark_decode_requests(request):
     if isinstance(graph, dict):
         sources = decode_sources(graph)
         for uid, node in graph.items():
-            if isinstance(node, dict) and node.get("class_type") == NAME and isinstance(node.get("inputs"), dict):
+            if isinstance(node, dict) and node.get("class_type") in (NAME, AGENT) and isinstance(node.get("inputs"), dict):
                 node["inputs"]["decode_requested"] = str(uid) in sources
     return request
 
@@ -157,6 +162,7 @@ async def refresh_preview(request):
 server = getattr(getattr(sys.modules.get("server"), "PromptServer", None), "instance", None)
 if server is not None:
     server.add_on_prompt_handler(mark_decode_requests)
+if server is not None and not AGENT_ONLY:
     server.routes.get("/reds_outpaint/models")(model_status)
     server.routes.post("/reds_outpaint/models/{key}")(start_download)
     server.routes.get("/reds_outpaint/frame")(preview)
@@ -225,6 +231,10 @@ class RedsOutpaint:
 
     @classmethod
     def INPUT_TYPES(cls):
+        return cls._schema()
+
+    @staticmethod
+    def _schema(compact=False):
         k = comfy.samplers.KSampler
         ceiling, backend = budget_info()
         schema = {"required": {
@@ -283,6 +293,8 @@ Preserve the original musical content, if present."""}),
             "ref_image_1": ("IMAGE",), "ref_image_2": ("IMAGE",), "ref_image_3": ("IMAGE",),
         }}
 
+        if compact:
+            return schema
         for group in ("required", "optional"):
             for name, spec in schema[group].items():
                 tip = TIPS[name]
@@ -398,7 +410,7 @@ Preserve the original musical content, if present."""}),
             model = attach_preview(model, unique_id, p, frame_count, window)
         guider = call("BasicGuider", model, positive)[0]
         noise = call("RandomNoise", p["seed"])[0]
-        if p["live_preview"]:
+        if p["live_preview"] or p.get("headless"):
             extra = (window[0]-1)*window[1] if window else 0
             bar = comfy.utils.ProgressBar(len(sigmas)-1 + extra)
             def progress(step, x0, x, total):
@@ -412,8 +424,14 @@ Preserve the original musical content, if present."""}),
         return sampled
 
 
-NODE_CLASS_MAPPINGS = {NAME: RedsOutpaint}
-NODE_DISPLAY_NAME_MAPPINGS = {NAME: NAME}
-WEB_DIRECTORY = "./web"
+from .agent import AGENT, AgentOutpaint, plan
 
+if server is not None:
+    server.routes.post("/reds_outpaint/plan")(plan)
 
+NODE_CLASS_MAPPINGS = {AGENT: AgentOutpaint}
+NODE_DISPLAY_NAME_MAPPINGS = {AGENT: "MiniMax H3 Video Outpainting (Agent)"}
+if not AGENT_ONLY:
+    NODE_CLASS_MAPPINGS[NAME] = RedsOutpaint
+    NODE_DISPLAY_NAME_MAPPINGS[NAME] = NAME
+    WEB_DIRECTORY = "./web"
