@@ -414,6 +414,10 @@ function editor(node, data) {
             const response = await api.fetchApi("/upload/image",{method:"POST",body:form});
             if (!response.ok) throw new Error("Upload failed ("+response.status+")");
             const result = await response.json();
+            // Older empty nodes can still carry the previous 320 px default.
+            if (!source.value && sides.map(get).join(",") === "0,320,0,0") {
+                widget("right").value = 0;
+            }
             source.value = [result.subfolder,result.name].filter(Boolean).join("/");
             node.graph?.change();
             node.setDirtyCanvas(true,true);

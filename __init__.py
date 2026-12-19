@@ -225,7 +225,7 @@ class RedsOutpaint:
         ceiling, backend = budget_info()
         schema = {"required": {
             "source_file": ("STRING", {"default": ""}),
-            "left": integer(0, minimum=-8192), "right": integer(320, minimum=-8192),
+            "left": integer(0, minimum=-8192), "right": integer(0, minimum=-8192),
             "top": integer(0, minimum=-8192), "bottom": integer(0, minimum=-8192), "feather_px": integer(32, 512), "feather_strength": integer(100, 100),
             "prompt": ("STRING", {"multiline": True, "default": """subject_definitions:
 <Video 1> is the source video defining the scene, subjects, spatial geometry, visual appearance, camera movement and temporal structure.
