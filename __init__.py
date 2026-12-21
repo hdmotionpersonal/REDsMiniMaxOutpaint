@@ -435,3 +435,7 @@ if not AGENT_ONLY:
     NODE_CLASS_MAPPINGS[NAME] = RedsOutpaint
     NODE_DISPLAY_NAME_MAPPINGS[NAME] = NAME
     WEB_DIRECTORY = "./web"
+
+from .frame_pilot import RedsFramePilot
+NODE_CLASS_MAPPINGS["RedsFramePilot"] = RedsFramePilot
+NODE_DISPLAY_NAME_MAPPINGS["RedsFramePilot"] = "Red's Reframe | MiniMax H3"
