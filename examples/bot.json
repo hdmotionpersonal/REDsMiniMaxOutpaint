@@ -79,8 +79,8 @@
       "order": 1,
       "mode": 0,
       "properties": {
-        "aux_id": "hdmotionpersonal/RedsMiniMaxOutpaint",
-        "ver": "488e8bf0b5dd04cbc43d191f4e5c1e4ac3fe33a2",
+        "cnr_id": "redsminimaxoutpaint",
+        "ver": "1.1.1",
         "Node name for S&R": "Red'sMiniMaxOutpaint",
         "redsMode": "Advanced",
         "ue_properties": {

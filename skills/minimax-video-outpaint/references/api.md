@@ -4,16 +4,16 @@ Use `MiniMaxH3VideoOutpaint` to uncrop a shot, extend borders or reframe video w
 
 ## Install once
 
-An existing installation of [Red'sMiniMaxOutpaint](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint) with the agent node needs no extra plug-in. For a new dedicated worker, run from ComfyUI.
+An existing installation of [Red'sMiniMaxOutpaint](https://github.com/hdmotionpersonal/REDsMiniMaxOutpaint) with the agent node needs no extra plug-in. For a new dedicated worker, run from ComfyUI.
 
 ~~~sh
-git clone --depth 1 --filter=blob:none --sparse https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
+git clone --depth 1 --filter=blob:none --sparse https://github.com/hdmotionpersonal/REDsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
 git -C custom_nodes/RedsMiniMaxOutpaint sparse-checkout set h3_runtime skills/minimax-video-outpaint
 ~~~
 
 Sparse installs without `web/editor.js` automatically use agent-only mode. For a full install, create an empty `.agent-only` file in the extension folder before startup to disable the editor, thumbnail, preview and download routes. This replaces `REDS_OUTPAINT_AGENT_ONLY=1` in 1.1.1. To restore the editor, remove the marker, run `git sparse-checkout disable` if necessary and restart ComfyUI.
 
-Use a ComfyUI build with MiniMax H3, SaveVideo and the native context window implementation. Provision the [documented weights](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint#models-and-sampling) on the server. TAEH3 is unnecessary. The Turbo LoRA is needed only with Turbo enabled. KJNodes is optional. Restart after installation. Confirm availability with `GET /object_info/MiniMaxH3VideoOutpaint`.
+Use a ComfyUI build with MiniMax H3, SaveVideo and the native context window implementation. Provision the [documented weights](https://github.com/hdmotionpersonal/REDsMiniMaxOutpaint#models-and-sampling) on the server. TAEH3 is unnecessary. The Turbo LoRA is needed only with Turbo enabled. KJNodes is optional. Restart after installation. Confirm availability with `GET /object_info/MiniMaxH3VideoOutpaint`.
 
 Copy this skill folder into the client's skill directory or let an agent read [SKILL.md](../SKILL.md). Clients without skill support can use HTTP directly. The Python client makes no uploads, installs or downloads.
 
