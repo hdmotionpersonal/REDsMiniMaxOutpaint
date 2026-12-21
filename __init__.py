@@ -3,13 +3,13 @@ import asyncio
 from fractions import Fraction
 import logging
 import sys
-import os
+from pathlib import Path
 
-AGENT_ONLY = os.environ.get("REDS_OUTPAINT_AGENT_ONLY") == "1"
+_ROOT = Path(__file__).resolve().parent
+AGENT_ONLY = (_ROOT / ".agent-only").is_file() or not (_ROOT / "web" / "editor.js").is_file()
 if not AGENT_ONLY:
     import cv2
 from aiohttp import web
-from pathlib import Path
 
 import torch
 from comfy_api.latest import InputImpl, Types

@@ -3,3 +3,4 @@ __pycache__/
 *.py[cod]
 .preview*.html
 .preview*.png
+.agent-only

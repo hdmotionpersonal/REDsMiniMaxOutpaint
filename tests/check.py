@@ -193,3 +193,29 @@ assert split["samples"] is video and split["noise_mask"] is video
 assert movie is None and images is None
 assert audio_out is silent and rate == 24.0 and type(rate) is float
 print("PASS video_latent / audio / fps")
+
+from reds.model_downloads import _trusted_url
+for url in ("http://huggingface.co/a", "https://huggingface.co.evil.example/a",
+            "https://huggingface.co@localhost/a", "https://127.0.0.1/", "file:///tmp/x"):
+    try:
+        _trusted_url(url)
+    except ValueError:
+        continue
+    raise AssertionError(url)
+assert _trusted_url("https://cas-bridge.xethub.hf.co/x")
+print("PASS download redirect restrictions")
+
+with tempfile.TemporaryDirectory() as tmp:
+    path = Path(tmp) / "step.pt"
+    torch.save(video, path)
+    output = path.with_suffix(".webp")
+    for weights in (None, folder_paths.get_full_path("vae_approx", "taeh3.safetensors")):
+        posters = []
+        entry = dict(path=path, output=output, weights=weights, scale=1.0,
+                     source_frames=10, quality=85, limit=64, budget=3, refine=False)
+        info = preview._decode_file(entry, 12, path, posters.append)
+        assert not info["cuda_initialized"] and info["delta"] == 0 and len(posters) == 1
+        with Image.open(output) as clip:
+            assert clip.n_frames == 3
+        assert preview._decode_file(entry, 12, cancelled=lambda: True) is None
+print("PASS CPU fallback, cancellation and WebP")

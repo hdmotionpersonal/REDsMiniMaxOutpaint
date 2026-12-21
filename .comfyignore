@@ -1,0 +1,15 @@
+docs/
+tests/
+examples/
+PRD.md
+.github/
+.gitignore
+
+.agent-only
+__pycache__/
+res/
+skills/
+AGENTS.md
+.preview*
+*.pyc
+.ruff_cache/

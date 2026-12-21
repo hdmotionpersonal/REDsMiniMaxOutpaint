@@ -2,10 +2,6 @@
 import base64
 from contextlib import nullcontext
 from collections import OrderedDict
-import os
-import subprocess
-import sys
-import json
 from concurrent.futures import ThreadPoolExecutor
 import io as pyio
 import logging
@@ -24,12 +20,10 @@ from .tiny_vae import load_tiny_vae_decoder
 
 from pathlib import Path
 import uuid
-PromptServer = None
-if __package__ != "reds_worker":
-    try:
-        from server import PromptServer
-    except ImportError:
-        pass
+try:
+    from server import PromptServer
+except ImportError:
+    PromptServer = None
 
 def _decode_video_frames_l2rgb(x0, latent_format, max_frames, stride=1):
     # Bulk-blocking GPU→CPU copy (not per-frame non_blocking) avoids torn frames at high res.
@@ -298,7 +292,7 @@ def _write_preview(entry, fps, frames, delta):
     encoded, w, h = _encode_animated_webp(frames, fps, entry["quality"], entry["limit"],
                                            round(entry["source_frames"] * 1000 / 24))
     if not encoded:
-        raise RuntimeError("Empty CUDA preview")
+        raise RuntimeError("Empty preview")
     stage = entry["output"].with_suffix(".partial")
     stage.write_bytes(base64.b64decode(encoded))
     stage.replace(entry["output"])
@@ -317,29 +311,8 @@ def _decode_file(entry, fps, previous=None, poster=None, draft=None, cancelled=N
                 if cancelled and cancelled():
                     return None
                 logging.exception("CUDA preview failed, retrying on CPU")
-        args = {**entry, "fps": fps, "previous": previous, "poster": bool(poster)}
-        script = Path(__file__).with_name("preview_cpu.py")
-        env = dict(os.environ, CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1",
-                   ROCR_VISIBLE_DEVICES="-1", OMP_NUM_THREADS="4", MKL_NUM_THREADS="4")
-        command = [sys.executable, "-s", str(script), str(Path(folder_paths.__file__).parent)]
-        with subprocess.Popen(command, env=env, text=True, stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                              errors="replace") as child:
-            child.stdin.write(json.dumps(args, default=str))
-            child.stdin.close()
-            log = ""
-            result = None
-            for line in child.stdout:
-                if line.startswith("REDS_FRAME ") and poster:
-                    poster(line.split()[1])
-                elif line.startswith("REDS_RESULT "):
-                    result = json.loads(line.split(" ",1)[1])
-                else:
-                    log = (log + line)[-2000:]
-            if child.wait() or result is None:
-                raise RuntimeError(log)
-            return result
+        from .preview_cpu import decode
+        return decode(entry, fps, previous, poster, cancelled)
 
 
 def rebuild_step(run, step, fps):
