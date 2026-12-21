@@ -2,7 +2,7 @@
 
 # Red'sMiniMaxOutpaint
 
-**Video outpainting for ComfyUI · MiniMax H3 · v1.1**
+**Video outpainting for ComfyUI · MiniMax H3 · v1.1.1**
 
 Extend a shot beyond its original frame. Drag the canvas edges, guide the new scene with text or images, and watch it take shape inside one node.
 
@@ -36,7 +36,7 @@ Extend a shot beyond its original frame. Drag the canvas edges, guide the new sc
 </tr>
 </table>
 
-Version **1.1** is the default for new installations. [Legacy v1.0 guide](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/blob/v1.0.0/README.md)
+Version **1.1.1** is the default for new installations. [Legacy v1.0 guide](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint/blob/v1.0.0/README.md)
 
 ## AI agents
 
@@ -56,7 +56,9 @@ Add `--check` to validate the plan on the server. Only `--submit` queues a rende
 
 ## Installation
 
-Run this from the ComfyUI directory to install v1.1.
+Search for [redsminimaxoutpaint](https://registry.comfy.org/nodes/redsminimaxoutpaint) in ComfyUI Manager and select **1.1.1**. For a Git installation, use the command below. Install only one copy.
+
+Run this from the ComfyUI directory to install v1.1.1.
 
 ```sh
 git clone --single-branch https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint.git custom_nodes/RedsMiniMaxOutpaint
