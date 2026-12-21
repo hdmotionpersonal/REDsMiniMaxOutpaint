@@ -1,0 +1,13 @@
+[project]
+name = "redsminimaxoutpaint"
+version = "1.1.1"
+description = "Extend 24 fps video with MiniMax H3. Includes a visual canvas, up to three image references, sliding windows, live preview and a headless API."
+license = {file = "LICENSE.KJNodes"}
+dependencies = ["opencv-python-headless"]
+
+[project.urls]
+Repository = "https://github.com/hdmotionpersonal/REDsMiniMaxOutpaint"
+
+[tool.comfy]
+PublisherId = "hdmotion"
+DisplayName = "Red's MiniMax Outpaint"

@@ -42,6 +42,8 @@ Version **1.1** is the default for new installations. [Legacy v1.0 guide](https:
 
 **MiniMaxH3VideoOutpaint** extends video borders from two inputs, `source_file` and `canvas`. Ask for a ratio, an exact size or four margins. Check the framing before spending GPU time. Run over HTTP without opening the editor or generating previews.
 
+The Registry package includes the server node. Download the standalone client and skill from the GitHub repository. For dedicated servers, replace the old environment switch with an empty `.agent-only` file before restarting. Sparse installs without the editor select this mode automatically.
+
 [Portable SKILL.md](skills/minimax-video-outpaint/SKILL.md) · [Headless installation and API](skills/minimax-video-outpaint/references/api.md) · [Minimal JSON request](skills/minimax-video-outpaint/references/request.json)
 
 From this repository, print a ready-to-submit graph offline with Python 3.10+.
@@ -215,7 +217,7 @@ Each step saves a looping WebP under `output/reds_outpaint/previews/<run_id>/ste
 
 Changing fps rebuilds the selected step from its saved x0 and applies the rate to subsequent steps. Earlier steps rebuild on demand. Manual rate changes and CPU decoding use one pass and respect the frame cap when refinement is off.
 
-TAEH3 decodes one frame at a time on CUDA and releases the decoder before WebP encoding. The native PyTorch allocator uses a private preview pool. If CUDA is unavailable or fails, a separate CPU process handles decoding. Browsers with ImageDecoder close each frame after drawing it.
+TAEH3 decodes one frame at a time on CUDA and releases the decoder before WebP encoding. The native PyTorch allocator uses a private preview pool. If CUDA is unavailable or fails, the preview thread decodes on the CPU without changing global device settings. Browsers with ImageDecoder close each frame after drawing it.
 
 The disk cache in `temp/reds_h3_latents` keeps up to 512 MiB of processed snapshots and always retains the latest step. Pending work can temporarily use extra space. Eviction or a server restart prevents rebuilding affected steps.
 

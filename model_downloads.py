@@ -5,11 +5,11 @@ import logging
 import os
 import shutil
 import tempfile
-import urllib.request
+from urllib.parse import urljoin, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from aiohttp import web
+from aiohttp import ClientSession, ClientTimeout, DummyCookieJar, web
 import folder_paths
 
 BASE = "Comfy-Org/MiniMax-H3/resolve/4b53a35191437de05370da548e59aeabe2a5a09a"
@@ -43,8 +43,43 @@ def installed(key, files=None):
     return next((f for f in files if Path(f).name == name and folder_paths.get_full_path(group, f)), None)
 
 
+def _trusted_url(url):
+    parsed = urlsplit(url)
+    host = parsed.hostname or ""
+    if (parsed.scheme != "https" or parsed.username is not None or
+            parsed.port not in (None, 443) or
+            not (host == "huggingface.co" or host.endswith((".huggingface.co", ".hf.co")))):
+        raise ValueError("Unexpected model download destination")
+    return url
+
+
+async def _fetch(key, out):
+    _, repo, name, size, expected = CATALOG[key]
+    url = f"https://huggingface.co/{repo}/{name}"
+    digest = hashlib.sha256()
+    timeout = ClientTimeout(total=None, connect=90, sock_read=90)
+    async with ClientSession(timeout=timeout, cookie_jar=DummyCookieJar()) as client:
+        for _ in range(6):
+            async with client.get(_trusted_url(url), allow_redirects=False) as response:
+                if response.status in (301, 302, 303, 307, 308):
+                    url = urljoin(url, response.headers["Location"])
+                    continue
+                if response.status != 200:
+                    raise ValueError(f"Model download failed (HTTP {response.status})")
+                async for block in response.content.iter_chunked(4 * 1024 * 1024):
+                    if out.tell() + len(block) > size:
+                        raise ValueError("Unexpected download size")
+                    out.write(block)
+                    digest.update(block)
+                    _jobs[key] = {"progress": out.tell() * 100 // size}
+                if out.tell() != size or digest.hexdigest() != expected:
+                    raise ValueError("File verification failed")
+                return
+        raise ValueError("Too many model download redirects")
+
+
 def download(key):
-    group, repo, name, size, expected = CATALOG[key]
+    group, _, name, size, _ = CATALOG[key]
     temp = None
     try:
         if installed(key):
@@ -55,18 +90,9 @@ def download(key):
         if shutil.disk_usage(folder).free < size:
             raise OSError("Insufficient disk space")
         _jobs[key] = {"progress": 0}
-        digest = hashlib.sha256()
         with tempfile.NamedTemporaryFile(dir=folder, suffix=".part", delete=False) as out:
             temp = Path(out.name)
-            with urllib.request.urlopen(f"https://huggingface.co/{repo}/{name}", timeout=90) as response:
-                while block := response.read(4 * 1024 * 1024):
-                    if out.tell() + len(block) > size:
-                        raise ValueError("Unexpected download size")
-                    out.write(block)
-                    digest.update(block)
-                    _jobs[key] = {"progress": out.tell() * 100 // size}
-            if out.tell() != size or digest.hexdigest() != expected:
-                raise ValueError("File verification failed")
+            asyncio.run(_fetch(key, out))
         # Publish only verified weights and never replace an existing file.
         if os.name == "nt":
             temp.rename(folder / name)

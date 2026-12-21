@@ -11,7 +11,7 @@ git clone --depth 1 --filter=blob:none --sparse https://github.com/hdmotionperso
 git -C custom_nodes/RedsMiniMaxOutpaint sparse-checkout set h3_runtime skills/minimax-video-outpaint
 ~~~
 
-Set the environment variable `REDS_OUTPAINT_AGENT_ONLY=1` in the ComfyUI **server** environment before startup for this sparse installation. It skips the extension's editor, thumbnail, preview and download routes. It also hides the original node, so use a full installation with the variable unset on shared desktop systems. For an existing sparse installation, run `git sparse-checkout disable` inside the repository to restore all files before enabling the editor.
+Sparse installs without `web/editor.js` automatically use agent-only mode. For a full install, create an empty `.agent-only` file in the extension folder before startup to disable the editor, thumbnail, preview and download routes. This replaces `REDS_OUTPAINT_AGENT_ONLY=1` in 1.1.1. To restore the editor, remove the marker, run `git sparse-checkout disable` if necessary and restart ComfyUI.
 
 Use a ComfyUI build with MiniMax H3, SaveVideo and the native context window implementation. Provision the [documented weights](https://github.com/hdmotionpersonal/RedsMiniMaxOutpaint#models-and-sampling) on the server. TAEH3 is unnecessary. The Turbo LoRA is needed only with Turbo enabled. KJNodes is optional. Restart after installation. Confirm availability with `GET /object_info/MiniMaxH3VideoOutpaint`.
 
