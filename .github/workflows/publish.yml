@@ -1,0 +1,61 @@
+name: Publish to Comfy Registry
+on:
+  push:
+    branches: [codex/v1.1-sliding-window]
+    paths: [pyproject.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comfy-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.ref_name == github.event.repository.default_branch
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check version and publisher
+        id: release
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, subprocess, tomllib
+          data = tomllib.loads(pathlib.Path("pyproject.toml").read_text())
+          assert data["project"]["name"] == "redsminimaxoutpaint"
+          assert data["tool"]["comfy"]["PublisherId"] == "hdmotion"
+          version = data["project"]["version"]
+          def parts(v):
+              if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", v):
+                  raise ValueError(v)
+              return tuple(map(int, v.split(".")))
+          current = parts(version)
+          before = os.environ["BEFORE"]
+          publish = not before
+          if before:
+              old = subprocess.run(["git", "show", before + ":pyproject.toml"], capture_output=True)
+              if old.returncode == 0:
+                  publish = current > parts(tomllib.loads(old.stdout.decode())["project"]["version"])
+              elif subprocess.check_output(["git", "ls-tree", before, "pyproject.toml"]):
+                  raise RuntimeError("Cannot read previous version")
+          print(f"Version {version}, publish={publish}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              print(f"publish={str(publish).lower()}", file=f)
+          PY
+      - name: Verify publishing key
+        if: steps.release.outputs.publish == 'true'
+        env:
+          KEY: ${{ secrets.REGISTRY_ACCESS_TOKEN }}
+        run: test -n "$KEY"
+      - uses: Comfy-Org/publish-node-action@d2366e7abb6ab16f3bb03e3520ae25c8cf749bc9
+        if: steps.release.outputs.publish == 'true'
+        with:
+          skip_checkout: 'true'
+          personal_access_token: ${{ secrets.REGISTRY_ACCESS_TOKEN }}
