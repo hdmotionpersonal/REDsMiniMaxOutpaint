@@ -1,0 +1,37 @@
+{
+  "prompt": {
+    "2": {
+      "class_type": "MiniMaxH3VideoOutpaint",
+      "inputs": {
+        "source_file": "clip.mp4",
+        "canvas": "9:16",
+        "prompt": "Extend the scene in <Video 1>. Use <Picture 1> as visual guidance. Continue the architectural materials and warm light from the reference beyond both edges.",
+        "seed": 42,
+        "options": "{\"turbo\":true,\"steps\":12,\"token_budget\":85000,\"sliding_window\":false}",
+        "ref_image_1": [
+          "4",
+          0
+        ]
+      }
+    },
+    "3": {
+      "class_type": "SaveVideo",
+      "inputs": {
+        "video": [
+          "2",
+          0
+        ],
+        "filename_prefix": "video/RedH3",
+        "format": "auto",
+        "format.codec": "auto",
+        "codec": "auto"
+      }
+    },
+    "4": {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": "guide.png"
+      }
+    }
+  }
+}
