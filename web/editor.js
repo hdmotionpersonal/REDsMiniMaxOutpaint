@@ -52,7 +52,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         const linked = name => node.inputs.some(i => i.name === name && i.link != null);
         const external = linked("external_model");
         for (const widget of node.widgets) {
-            if (widget.name === "model" || widget.name === "low_vram_attention")
+            if (widget.name === "model")
                 widget.disabled = external;
         }
         const turbo = value("turbo"), live = value("live_preview");
@@ -68,7 +68,7 @@ function setupModes(node, root, setSocketTips, dividers) {
             if (!linked("custom_sigmas") && value("sequential_steps") >= value(turbo ? "turbo_steps" : "normal_steps"))
                 inactive.add("fuse_method");
         }
-        if (external || !value("low_vram_attention")) inactive.add("head_chunks");
+        if (!value("low_vram_attention")) inactive.add("head_chunks");
         if (!value("chunk_feed_forward")) inactive.add("ffn_chunks").add("seq_threshold");
         if (linked("custom_sampler")) inactive.add("sampler");
         if (linked("custom_sigmas")) inactive.add("scheduler").add("denoise").add("normal_steps").add("turbo_steps");

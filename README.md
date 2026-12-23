@@ -36,7 +36,7 @@ Extend a shot beyond its original frame. Drag the canvas edges, guide the new sc
 </tr>
 </table>
 
-**New in 1.1.2 - external MODEL input.** Connect a MiniMax H3 Ref2VA loader through your own LoRA and attention nodes to `external_model` in Simple or Advanced mode. This bypasses the internal model loader and Low VRAM Attention patch. Disconnect to restore both settings. Local LoRAs still apply after your chain. If already loaded upstream, set `lora` to `None` or disable Turbo to avoid applying the same weights twice. [Legacy v1.0 guide](https://github.com/hdmotionpersonal/REDsMiniMaxOutpaint/blob/v1.0.0/README.md)
+**New in 1.1.2 - external MODEL input.** Connect a MiniMax H3 Ref2VA loader through your own LoRA and attention nodes to `external_model` in Simple or Advanced mode. Only the model selector is disabled while connected. Low VRAM Attention remains optional. Turn it off if your upstream attention patch conflicts with it. Local LoRAs still apply after your chain. If already loaded upstream, set `lora` to `None` or disable Turbo to avoid applying the same weights twice. [Legacy v1.0 guide](https://github.com/hdmotionpersonal/REDsMiniMaxOutpaint/blob/v1.0.0/README.md)
 
 ## AI agents
 

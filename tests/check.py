@@ -30,6 +30,11 @@ params = dict(external_model=external, lora="None", turbo=False, normal_steps=4,
               custom_sampler=object(), custom_sigmas=object(), low_vram_attention=True,
               chunk_feed_forward=False)
 with patch.object(nodes, "UNETLoader") as loader:
+    with patch.object(mod, "call", return_value=("patched",)) as apply_patch:
+        params["head_chunks"] = 8
+        assert node._pipeline(params)[0] == "patched"
+        apply_patch.assert_called_once_with("MiniMaxLowVRAMAttention", external.clone.return_value, 8)
+    params["low_vram_attention"] = False
     assert node._pipeline(params)[0] is external.clone.return_value
     loader.assert_not_called()
     params.update(external_model=None, model="local", low_vram_attention=False)

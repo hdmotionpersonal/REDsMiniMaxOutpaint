@@ -204,7 +204,7 @@ def call(name, *args):
 
 
 def optimize(model, p):
-    if p.get("external_model") is None and p["low_vram_attention"]:
+    if p["low_vram_attention"]:
         model = call("MiniMaxLowVRAMAttention", model, p["head_chunks"])[0]
     if p["chunk_feed_forward"]:
         model = call("MiniMaxChunkFeedForward", model, p["ffn_chunks"], p["seq_threshold"])[0]
