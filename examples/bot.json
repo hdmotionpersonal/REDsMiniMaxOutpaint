@@ -80,7 +80,7 @@
       "mode": 0,
       "properties": {
         "cnr_id": "redsminimaxoutpaint",
-        "ver": "1.1.1",
+        "ver": "1.1.2",
         "Node name for S&R": "Red'sMiniMaxOutpaint",
         "redsMode": "Advanced",
         "ue_properties": {

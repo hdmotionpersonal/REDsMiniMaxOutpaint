@@ -23,6 +23,18 @@ spec.loader.exec_module(mod)
 from reds.h3_runtime.reframe import cell_noise_mask
 node = mod.RedsOutpaint()
 schema = node.INPUT_TYPES()
+assert schema["optional"]["external_model"][0] == "MODEL"
+from unittest.mock import Mock, patch
+external = Mock()
+params = dict(external_model=external, lora="None", turbo=False, normal_steps=4,
+              custom_sampler=object(), custom_sigmas=object(), low_vram_attention=True,
+              chunk_feed_forward=False)
+with patch.object(nodes, "UNETLoader") as loader:
+    assert node._pipeline(params)[0] is external.clone.return_value
+    loader.assert_not_called()
+    params.update(external_model=None, model="local", low_vram_attention=False)
+    node._pipeline(params)
+    loader.return_value.load_unet.assert_called_once_with("local", "default")
 assert all("reference_width" not in schema[group] for group in ("required","optional"))
 for spec in [*schema["required"].values(), *schema["optional"].values()]:
     assert spec[1]["tooltip"]

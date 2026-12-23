@@ -50,6 +50,11 @@ function setupModes(node, root, setSocketTips, dividers) {
         }
         const value = name => node.widgets.find(w => w.name === name)?.value;
         const linked = name => node.inputs.some(i => i.name === name && i.link != null);
+        const external = linked("external_model");
+        for (const widget of node.widgets) {
+            if (widget.name === "model" || widget.name === "low_vram_attention")
+                widget.disabled = external;
+        }
         const turbo = value("turbo"), live = value("live_preview");
         const inactive = new Set(["source_file","suppress_default_preview","preview_every","preview_fps","audio_vae"]);
         if (!turbo) inactive.add("turbo_lora").add("turbo_strength").add("turbo_steps");
@@ -63,7 +68,7 @@ function setupModes(node, root, setSocketTips, dividers) {
             if (!linked("custom_sigmas") && value("sequential_steps") >= value(turbo ? "turbo_steps" : "normal_steps"))
                 inactive.add("fuse_method");
         }
-        if (!value("low_vram_attention")) inactive.add("head_chunks");
+        if (external || !value("low_vram_attention")) inactive.add("head_chunks");
         if (!value("chunk_feed_forward")) inactive.add("ffn_chunks").add("seq_threshold");
         if (linked("custom_sampler")) inactive.add("sampler");
         if (linked("custom_sigmas")) inactive.add("scheduler").add("denoise").add("normal_steps").add("turbo_steps");
@@ -85,6 +90,7 @@ function setupModes(node, root, setSocketTips, dividers) {
         for (const name of ["ref_image_1","ref_image_2","ref_image_3"]) {
             if (!node.inputs.some(i => i.name === name)) node.addInput(name,"IMAGE");
         }
+        if (!node.inputs.some(i => i.name === "external_model")) node.addInput("external_model","MODEL");
         // Preserve linked slots and their graph indices during configuration.
         const optional = node.inputs.filter(i => sockets.some(([name]) => i.name===name));
         if (simple && optional.every(i => i.link == null)) {

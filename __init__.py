@@ -37,6 +37,8 @@ def choice(key, optional=False):
     group = CATALOG[key][0]
     files = folder_paths.get_filename_list(group)
     found = installed(key, files)
+    if key == "model" and not files:
+        files = ["None"]
     if optional:
         files = ["None", *files]
     return (files, {"default": found or (files[0] if files else "")})
@@ -202,7 +204,7 @@ def call(name, *args):
 
 
 def optimize(model, p):
-    if p["low_vram_attention"]:
+    if p.get("external_model") is None and p["low_vram_attention"]:
         model = call("MiniMaxLowVRAMAttention", model, p["head_chunks"])[0]
     if p["chunk_feed_forward"]:
         model = call("MiniMaxChunkFeedForward", model, p["ffn_chunks"], p["seq_threshold"])[0]
@@ -290,6 +292,7 @@ Preserve the original musical content, if present."""}),
             "preview_refine": ("BOOLEAN", {"default": True}),
             "token_budget": ("INT", {"default": DEFAULT_BUDGET, "min": 1, "max": ceiling,
                                      "step": 1, "display": "slider"}),
+            "external_model": ("MODEL",),
             "ref_image_1": ("IMAGE",), "ref_image_2": ("IMAGE",), "ref_image_3": ("IMAGE",),
         }}
 
@@ -387,7 +390,13 @@ Preserve the original musical content, if present."""}),
 
     @staticmethod
     def _pipeline(p):
-        model = nodes.UNETLoader().load_unet(p["model"], "default")[0]
+        external = p.get("external_model")
+        if external is None:
+            if p["model"] in ("", "None"):
+                raise ValueError("Select a MiniMax H3 model or connect external_model.")
+            model = nodes.UNETLoader().load_unet(p["model"], "default")[0]
+        else:
+            model = external.clone()
         if p["lora"] != "None":
             model = nodes.LoraLoaderModelOnly().load_lora_model_only(model, p["lora"], p["lora_strength"])[0]
         if p["turbo"]:

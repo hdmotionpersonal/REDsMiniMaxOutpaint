@@ -1,6 +1,6 @@
 [project]
 name = "redsminimaxoutpaint"
-version = "1.1.1"
+version = "1.1.2"
 description = "Extend 24 fps video with MiniMax H3. Includes a visual canvas, up to three image references, sliding windows, live preview and a headless API."
 license = {file = "LICENSE.KJNodes"}
 dependencies = ["opencv-python-headless"]

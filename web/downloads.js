@@ -43,7 +43,8 @@ export function mountDownloads(node, root, dom) {
             if (!response.ok) throw Error("Model inventory unavailable");
             const items = await response.json();
             if (removed || id !== generation) return;
-            const missing = items.filter(item => !item.path);
+            const external = node.inputs.some(i => i.name === "external_model" && i.link != null);
+            const missing = items.filter(item => !item.path && !(external && item.key === "model"));
             for (const item of items) if (item.path) selectInstalled(item);
             const title = document.createElement("div");
             title.style.cssText = "height:20px;color:#ffbd7f;font-weight:600";
@@ -101,5 +102,11 @@ export function mountDownloads(node, root, dom) {
         }
     }
     refresh();
+    const previous = node.onConnectionsChange;
+    node.onConnectionsChange = function(type, slot, ...args) {
+        const result = previous?.call(this, type, slot, ...args);
+        if (type === 1 && this.inputs[slot]?.name === "external_model") queueMicrotask(refresh);
+        return result;
+    };
     return () => { removed = true; clearTimeout(timer); };
 }
